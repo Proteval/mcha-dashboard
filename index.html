@@ -199,6 +199,7 @@ tr:hover td{background:rgba(255,255,255,.025)}
         <span class="card-title" style="color:var(--red)">Pendientes de corte</span>
         <span class="bdg bdg-red" id="bdg-pend">—</span>
         <span style="font-size:11px;color:var(--muted)">· ▶ OF · # orden</span>
+        <button type="button" onclick="imprimirPendientesPDF()" title="Imprimir o guardar como PDF los layouts pendientes de corte" style="background:var(--surface3);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">🖨 PDF</button>
       </div>
       <div class="tbl-wrap">
         <table>
@@ -1008,6 +1009,76 @@ function cyclePendSort(){
     return pendSortDir==='asc'?da<db?-1:da>db?1:0:da>db?-1:da<db?1:0;
   });
   renderPend(sorted);
+}
+
+// ── Imprimir / guardar PDF de layouts pendientes de corte ──
+function imprimirPendientesPDF(){
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
+  var ids=[].map.call(document.querySelectorAll('#tb-pend tr.layout-row .bdg-blue'),function(e){return e.textContent.trim();});
+  var byId={};
+  pendData.forEach(function(r){byId[r.id]=r;});
+  var rows=ids.map(function(i){return byId[i];}).filter(Boolean);
+  if(!rows.length){alert('No hay layouts pendientes para imprimir.');return;}
+  var o=getPendOrder();
+  var ahora=new Date();
+  var fecha=ahora.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+ahora.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+  var tTot=(DATA&&DATA.resumen&&DATA.resumen.tiempo_pendiente)||'';
+  var body=rows.map(function(r,idx){
+    var ofs=(DATA&&DATA.of_by_layout&&DATA.of_by_layout[r.id])||[];
+    var minF=getMinFechaEntrega(r.id);
+    var ord=o[r.id]!==undefined?o[r.id]:(idx+1);
+    var h='<tbody><tr class="lay">'
+      +'<td class="c">'+esc(ord)+'</td>'
+      +'<td class="id">'+esc(cl(r.id))+'</td>'
+      +'<td>'+esc(cl(r.material))+'</td>'
+      +'<td class="c">'+esc(r.capas)+'</td>'
+      +'<td>'+esc(cl(r.dimensiones))+'</td>'
+      +'<td>'+esc(cl(r.retal))+'</td>'
+      +'<td>'+esc(cl(r.operario))+'</td>'
+      +'<td class="c">'+esc(cl(r.t_teorico))+'</td>'
+      +'<td class="c">'+(minF?esc(dEs(minF)):'—')+'</td>'
+      +'<td>'+esc(cl(r.obs))+'</td>'
+      +'<td class="c"><span class="box"></span></td></tr>';
+    if(ofs.length){
+      h+='<tr class="ofs"><td></td><td colspan="10"><table class="of"><thead><tr><th>OF</th><th>Referencia</th><th>Uds</th><th>F. entrega</th><th>Material</th></tr></thead><tbody>'
+        +ofs.map(function(x){return'<tr><td>'+esc(cl(x.of))+'</td><td>'+esc(cl(x.referencia))+'</td><td class="c">'+esc(x.uds)+'</td><td class="c">'+esc(dEs(x.fecha_entrega))+'</td><td>'+esc(cl(x.material))+'</td></tr>';}).join('')
+        +'</tbody></table></td></tr>';
+    }
+    return h+'</tbody>';
+  }).join('');
+  var css='@page{size:A4 landscape;margin:12mm}'
+    +'*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:10.5px;margin:0}'
+    +'h1{font-size:16px;margin:0 0 2px}.sub{color:#555;font-size:10.5px;margin:0 0 10px}'
+    +'table.main{width:100%;border-collapse:collapse}'
+    +'table.main>thead{display:table-header-group}'
+    +'table.main>thead th{background:#e9edf3;text-align:left;padding:5px 6px;border:1px solid #b9c0cc;font-size:9.5px;text-transform:uppercase}'
+    +'table.main>tbody{page-break-inside:avoid;break-inside:avoid}'
+    +'table.main td{padding:5px 6px;border:1px solid #c9ced8;vertical-align:top}'
+    +'tr.lay td{background:#f6f8fb;font-weight:600}tr.lay td.id{font-family:Consolas,monospace}'
+    +'tr.ofs td{padding:3px 6px 6px}'
+    +'td.c,th.c{text-align:center}'
+    +'table.of{width:100%;border-collapse:collapse;font-size:10px;table-layout:fixed}'
+    +'table.of th:nth-child(1){width:16%}table.of th:nth-child(2){width:38%}table.of th:nth-child(3){width:8%}table.of th:nth-child(4){width:14%}table.of th:nth-child(5){width:24%}'
+    +'table.of th{text-align:left;color:#555;font-size:9px;text-transform:uppercase;padding:2px 6px;border:none;border-bottom:1px solid #bbb;background:none}'
+    +'table.of td{border:none;border-bottom:1px solid #e3e6ec;padding:2px 6px;font-weight:400;background:none}'
+    +'table.of td.c{text-align:left}'
+    +'.box{display:inline-block;width:13px;height:13px;border:1.5px solid #333;border-radius:2px}';
+  var doc='<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Layouts pendientes de corte</title><style>'+css+'</style></head><body>'
+    +'<h1>Layouts pendientes de corte</h1>'
+    +'<p class="sub">'+rows.length+' layouts'+(tTot?' · Tiempo pendiente: '+esc(tTot):'')+' · Impreso: '+esc(fecha)+'</p>'
+    +'<table class="main"><thead><tr><th class="c">#</th><th>ID Layout</th><th>Material</th><th class="c">Capas</th><th>Dim.</th><th>Retal</th><th>Operario</th><th class="c">T. teórico</th><th class="c">F. entrega</th><th>Obs.</th><th class="c">OK</th></tr></thead>'
+    +body+'</table></body></html>';
+  var f=document.createElement('iframe');
+  f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(f);
+  var w=f.contentWindow;
+  w.document.open();w.document.write(doc);w.document.close();
+  var tOld=document.title;
+  document.title='Layouts pendientes de corte '+ahora.toISOString().slice(0,10);
+  var limpiar=function(){document.title=tOld;if(f.parentNode)f.parentNode.removeChild(f);};
+  w.onafterprint=limpiar;
+  setTimeout(function(){try{w.focus();w.print();}catch(e){limpiar();alert('No se pudo abrir la impresión: '+e.message);}},250);
+  setTimeout(function(){if(f.parentNode)limpiar();},120000);
 }
 
 function toggleOFRow(id){
