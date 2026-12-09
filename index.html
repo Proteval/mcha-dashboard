@@ -1012,9 +1012,77 @@ function cyclePendSort(){
 }
 
 // ── Imprimir / guardar PDF de layouts pendientes de corte ──
+function pendIdsEnPantalla(){
+  return [].map.call(document.querySelectorAll('#tb-pend tr.layout-row .bdg-blue'),function(e){return e.textContent.trim();});
+}
+// Ventana para elegir qué layouts pendientes imprimir (por defecto, todos)
 function imprimirPendientesPDF(){
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+  var byId={};
+  pendData.forEach(function(r){byId[r.id]=r;});
+  var ids=pendIdsEnPantalla().filter(function(i){return byId[i];});
+  var seen={};
+  ids.forEach(function(i){seen[i]=1;});
+  var oo=getPendOrder();
+  pendData.slice().sort(function(a,b){var x=oo[a.id]!==undefined?oo[a.id]:9999,y=oo[b.id]!==undefined?oo[b.id]:9999;return x-y;})
+    .forEach(function(r){if(!seen[r.id]){seen[r.id]=1;ids.push(r.id);}});
+  if(!ids.length){alert('No hay layouts pendientes para imprimir.');return;}
+  var old=document.getElementById('print-sel');
+  if(old)old.parentNode.removeChild(old);
+  var ov=document.createElement('div');
+  ov.id='print-sel';
+  ov.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  var btnCss='background:var(--surface3);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit';
+  var items=ids.map(function(i){
+    var r=byId[i];var minF=getMinFechaEntrega(i);
+    return'<label style="display:flex;align-items:center;gap:10px;padding:7px 16px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px">'
+      +'<input type="checkbox" class="ps-chk" data-id="'+esc(i)+'" checked style="width:15px;height:15px;cursor:pointer">'
+      +'<span class="bdg bdg-blue" style="min-width:92px;text-align:center">'+esc(cl(r.id))+'</span>'
+      +'<span style="flex:1;font-weight:500">'+esc(cl(r.material))+'</span>'
+      +'<span style="color:var(--muted)">'+esc(cl(r.dimensiones)||cl(r.retal))+'</span>'
+      +'<span style="color:var(--muted);min-width:44px;text-align:right">'+esc(cl(r.t_teorico))+'</span>'
+      +'<span style="min-width:78px;text-align:right">'+(minF?esc(dEs(minF)):'—')+'</span></label>';
+  }).join('');
+  ov.innerHTML='<div style="background:var(--surface);border:1px solid var(--border2);border-radius:10px;width:min(720px,100%);max-height:90vh;display:flex;flex-direction:column;color:var(--text)">'
+    +'<div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+    +'<span style="font-size:13px;font-weight:600;flex:1">Imprimir layouts pendientes de corte</span>'
+    +'<button type="button" id="ps-all" style="'+btnCss+'">Todos</button>'
+    +'<button type="button" id="ps-none" style="'+btnCss+'">Ninguno</button></div>'
+    +'<div style="display:flex;gap:10px;padding:6px 16px;font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border)"><span style="width:15px"></span><span style="min-width:92px">Layout</span><span style="flex:1">Material</span><span>Dim./Retal</span><span style="min-width:44px;text-align:right">T. teór.</span><span style="min-width:78px;text-align:right">F. entrega</span></div>'
+    +'<div style="overflow-y:auto;flex:1">'+items+'</div>'
+    +'<div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px">'
+    +'<span id="ps-count" style="font-size:12px;color:var(--muted);flex:1"></span>'
+    +'<button type="button" id="ps-cancel" style="'+btnCss+'">Cancelar</button>'
+    +'<button type="button" id="ps-go" style="'+btnCss+';background:var(--blue);border-color:var(--blue);color:#fff">🖨 Imprimir</button></div></div>';
+  document.body.appendChild(ov);
+  var chks=[].slice.call(ov.querySelectorAll('.ps-chk'));
+  var go=ov.querySelector('#ps-go');
+  var cnt=ov.querySelector('#ps-count');
+  var cerrar=function(){document.removeEventListener('keydown',onKey);if(ov.parentNode)ov.parentNode.removeChild(ov);};
+  var onKey=function(e){if(e.key==='Escape')cerrar();};
+  var refresh=function(){
+    var n=chks.filter(function(c){return c.checked;}).length;
+    cnt.textContent=n+' de '+chks.length+' seleccionados';
+    go.disabled=n===0;go.style.opacity=n===0?'.4':'1';go.style.cursor=n===0?'not-allowed':'pointer';
+  };
+  chks.forEach(function(c){c.addEventListener('change',refresh);});
+  ov.querySelector('#ps-all').addEventListener('click',function(){chks.forEach(function(c){c.checked=true;});refresh();});
+  ov.querySelector('#ps-none').addEventListener('click',function(){chks.forEach(function(c){c.checked=false;});refresh();});
+  ov.querySelector('#ps-cancel').addEventListener('click',cerrar);
+  ov.addEventListener('click',function(e){if(e.target===ov)cerrar();});
+  document.addEventListener('keydown',onKey);
+  go.addEventListener('click',function(){
+    var sel=chks.filter(function(c){return c.checked;}).map(function(c){return c.getAttribute('data-id');});
+    if(!sel.length)return;
+    cerrar();
+    imprimirPendientesSel(sel);
+  });
+  refresh();
+}
+
+// Genera la hoja de impresión con los layouts indicados
+function imprimirPendientesSel(ids){
   var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
-  var ids=[].map.call(document.querySelectorAll('#tb-pend tr.layout-row .bdg-blue'),function(e){return e.textContent.trim();});
   var byId={};
   pendData.forEach(function(r){byId[r.id]=r;});
   var rows=ids.map(function(i){return byId[i];}).filter(Boolean);
@@ -1023,6 +1091,10 @@ function imprimirPendientesPDF(){
   var ahora=new Date();
   var fecha=ahora.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+ahora.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
   var tTot=(DATA&&DATA.resumen&&DATA.resumen.tiempo_pendiente)||'';
+  if(rows.length<pendData.length){
+    var mins=0;rows.forEach(function(r){var p=String(r.t_teorico||'').split(':');if(p.length>=2)mins+=(parseInt(p[0])||0)*60+(parseInt(p[1])||0);});
+    tTot=Math.floor(mins/60)+':'+('0'+(mins%60)).slice(-2);
+  }
   var body=rows.map(function(r,idx){
     var ofs=(DATA&&DATA.of_by_layout&&DATA.of_by_layout[r.id])||[];
     var minF=getMinFechaEntrega(r.id);
@@ -1065,7 +1137,7 @@ function imprimirPendientesPDF(){
     +'.box{display:inline-block;width:13px;height:13px;border:1.5px solid #333;border-radius:2px}';
   var doc='<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Layouts pendientes de corte</title><style>'+css+'</style></head><body>'
     +'<h1>Layouts pendientes de corte</h1>'
-    +'<p class="sub">'+rows.length+' layouts'+(tTot?' · Tiempo pendiente: '+esc(tTot):'')+' · Impreso: '+esc(fecha)+'</p>'
+    +'<p class="sub">'+rows.length+(rows.length<pendData.length?' de '+pendData.length:'')+' layouts'+(tTot?' · Tiempo teórico: '+esc(tTot):'')+' · Impreso: '+esc(fecha)+'</p>'
     +'<table class="main"><thead><tr><th class="c">#</th><th>ID Layout</th><th>Material</th><th class="c">Capas</th><th>Dim.</th><th>Retal</th><th>Operario</th><th class="c">T. teórico</th><th class="c">F. entrega</th><th>Obs.</th><th class="c">OK</th></tr></thead>'
     +body+'</table></body></html>';
   var f=document.createElement('iframe');
