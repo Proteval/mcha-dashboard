@@ -1012,31 +1012,35 @@ function cyclePendSort(){
 }
 
 // ── Imprimir / guardar PDF de layouts pendientes de corte ──
-function pendIdsEnPantalla(){
-  return [].map.call(document.querySelectorAll('#tb-pend tr.layout-row .bdg-blue'),function(e){return e.textContent.trim();});
+// Todos los pendientes en el mismo orden que la tabla (ojo: el ID puede repetirse, p. ej. castañuelas)
+function pendOrdenadoPantalla(){
+  var arr=pendData.slice();
+  if(typeof pendSortDir!=='undefined'&&pendSortDir){
+    arr.sort(function(a,b){
+      var da=getMinFechaEntrega(a.id)||'9999-99-99',db=getMinFechaEntrega(b.id)||'9999-99-99';
+      return pendSortDir==='asc'?da<db?-1:da>db?1:0:da>db?-1:da<db?1:0;
+    });
+  } else {
+    var o=getPendOrder();
+    arr.sort(function(a,b){var x=o[a.id]!==undefined?o[a.id]:9999,y=o[b.id]!==undefined?o[b.id]:9999;return x-y;});
+  }
+  return arr;
 }
 // Ventana para elegir qué layouts pendientes imprimir (por defecto, todos)
 function imprimirPendientesPDF(){
   var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
-  var byId={};
-  pendData.forEach(function(r){byId[r.id]=r;});
-  var ids=pendIdsEnPantalla().filter(function(i){return byId[i];});
-  var seen={};
-  ids.forEach(function(i){seen[i]=1;});
-  var oo=getPendOrder();
-  pendData.slice().sort(function(a,b){var x=oo[a.id]!==undefined?oo[a.id]:9999,y=oo[b.id]!==undefined?oo[b.id]:9999;return x-y;})
-    .forEach(function(r){if(!seen[r.id]){seen[r.id]=1;ids.push(r.id);}});
-  if(!ids.length){alert('No hay layouts pendientes para imprimir.');return;}
+  var lista=pendOrdenadoPantalla();
+  if(!lista.length){alert('No hay layouts pendientes para imprimir.');return;}
   var old=document.getElementById('print-sel');
   if(old)old.parentNode.removeChild(old);
   var ov=document.createElement('div');
   ov.id='print-sel';
   ov.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
   var btnCss='background:var(--surface3);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit';
-  var items=ids.map(function(i){
-    var r=byId[i];var minF=getMinFechaEntrega(i);
+  var items=lista.map(function(r,i){
+    var minF=getMinFechaEntrega(r.id);
     return'<label style="display:flex;align-items:center;gap:10px;padding:7px 16px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px">'
-      +'<input type="checkbox" class="ps-chk" data-id="'+esc(i)+'" checked style="width:15px;height:15px;cursor:pointer">'
+      +'<input type="checkbox" class="ps-chk" data-i="'+i+'" checked style="width:15px;height:15px;cursor:pointer">'
       +'<span class="bdg bdg-blue" style="min-width:92px;text-align:center">'+esc(cl(r.id))+'</span>'
       +'<span style="flex:1;font-weight:500">'+esc(cl(r.material))+'</span>'
       +'<span style="color:var(--muted)">'+esc(cl(r.dimensiones)||cl(r.retal))+'</span>'
@@ -1072,7 +1076,7 @@ function imprimirPendientesPDF(){
   ov.addEventListener('click',function(e){if(e.target===ov)cerrar();});
   document.addEventListener('keydown',onKey);
   go.addEventListener('click',function(){
-    var sel=chks.filter(function(c){return c.checked;}).map(function(c){return c.getAttribute('data-id');});
+    var sel=chks.filter(function(c){return c.checked;}).map(function(c){return lista[parseInt(c.getAttribute('data-i'),10)];});
     if(!sel.length)return;
     cerrar();
     imprimirPendientesSel(sel);
@@ -1081,20 +1085,16 @@ function imprimirPendientesPDF(){
 }
 
 // Genera la hoja de impresión con los layouts indicados
-function imprimirPendientesSel(ids){
+function imprimirPendientesSel(rows){
   var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
-  var byId={};
-  pendData.forEach(function(r){byId[r.id]=r;});
-  var rows=ids.map(function(i){return byId[i];}).filter(Boolean);
-  if(!rows.length){alert('No hay layouts pendientes para imprimir.');return;}
+  if(!rows||!rows.length){alert('No hay layouts pendientes para imprimir.');return;}
   var o=getPendOrder();
   var ahora=new Date();
   var fecha=ahora.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+ahora.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
   var tTot=(DATA&&DATA.resumen&&DATA.resumen.tiempo_pendiente)||'';
-  if(rows.length<pendData.length){
-    var mins=0;rows.forEach(function(r){var p=String(r.t_teorico||'').split(':');if(p.length>=2)mins+=(parseInt(p[0])||0)*60+(parseInt(p[1])||0);});
-    tTot=Math.floor(mins/60)+':'+('0'+(mins%60)).slice(-2);
-  }
+  var mins=0;
+  rows.forEach(function(r){var p=String(r.t_teorico||'').split(':');if(p.length>=2)mins+=(parseInt(p[0])||0)*60+(parseInt(p[1])||0);});
+  if(mins>0)tTot=Math.floor(mins/60)+':'+('0'+(mins%60)).slice(-2);
   var body=rows.map(function(r,idx){
     var ofs=(DATA&&DATA.of_by_layout&&DATA.of_by_layout[r.id])||[];
     var minF=getMinFechaEntrega(r.id);
