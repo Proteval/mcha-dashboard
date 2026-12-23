@@ -75,6 +75,12 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);font-
 .card-body{padding:12px 16px}
 /* Tabla principal */
 .tbl-wrap{overflow-x:auto;max-height:460px;overflow-y:auto}
+#sy-thead th[data-k]{cursor:pointer;user-select:none}
+#sy-thead th[data-k]:hover{color:var(--text)}
+#tf-sy td{position:sticky;bottom:0;background:var(--surface2);border-top:1px solid var(--border2);border-bottom:none;font-weight:700;z-index:1}
+.sy-btn{background:var(--surface3);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit}
+.sy-btn:hover{border-color:var(--blue)}
+.sy-lbl{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 table{width:100%;border-collapse:collapse;font-size:12px}
 thead{position:sticky;top:0;z-index:2}
 th{background:var(--surface2);color:var(--muted);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;padding:8px 12px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
@@ -238,11 +244,16 @@ tr:hover td{background:rgba(255,255,255,.025)}
 
 <!-- ══ STOCK ══ -->
 <div id="sec-stock" class="sec">
-  <!-- Filtro de año de la pestaña Stock -->
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap">
-    <span style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Año:</span>
-    <select class="f-select" id="stock-year-sel" onchange="setStockYear(this.value)"><option value="">Todos los años</option></select>
-    <span style="font-size:11px;color:var(--dim)">Afecta a los gráficos, las tarjetas de media y al resumen anual</span>
+  <!-- Filtros de la pestaña Stock -->
+  <div style="display:flex;align-items:center;gap:16px;margin-bottom:14px;flex-wrap:wrap">
+    <label class="sy-lbl">Año <select class="f-select" id="stock-year-sel" onchange="setStockYear(this.value)"><option value="">Todos los años</option></select></label>
+    <label class="sy-lbl">Periodo <select class="f-select" id="stock-per-sel" onchange="setStockPer(this.value)">
+      <option value="">Todo el año</option><option value="T1">T1 (ene–mar)</option><option value="T2">T2 (abr–jun)</option><option value="T3">T3 (jul–sep)</option><option value="T4">T4 (oct–dic)</option>
+      <option value="M01">Enero</option><option value="M02">Febrero</option><option value="M03">Marzo</option><option value="M04">Abril</option><option value="M05">Mayo</option><option value="M06">Junio</option>
+      <option value="M07">Julio</option><option value="M08">Agosto</option><option value="M09">Septiembre</option><option value="M10">Octubre</option><option value="M11">Noviembre</option><option value="M12">Diciembre</option></select></label>
+    <label class="sy-lbl">Comparar con <select class="f-select" id="stock-cmp-sel" onchange="setStockCmp(this.value)"><option value="">Ninguno</option></select></label>
+    <label class="sy-lbl">Agrupar <select class="f-select" id="stock-grp-sel" onchange="setStockGrp(this.value)"><option value="md">Material · dimensiones</option><option value="fam">Familia</option></select></label>
+    <span style="font-size:11px;color:var(--dim)">Afecta a los gráficos, las tarjetas de media, el resumen, la comparativa y el ranking</span>
   </div>
   <!-- 3 tarjetas superiores configurables -->
   <div class="kpi-row" id="st-kpis-top" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"></div>
@@ -275,13 +286,34 @@ tr:hover td{background:rgba(255,255,255,.025)}
 
   <!-- Resumen anual de stock (totales) -->
   <div class="card">
-    <div class="card-hdr"><span class="card-title" id="sy-title">Resumen anual</span></div>
+    <div class="card-hdr">
+      <span class="card-title" id="sy-title">Resumen anual</span>
+      <input class="search-input" style="width:150px;flex:none" placeholder="Buscar..." oninput="setStockResQ(this.value)">
+      <button type="button" class="sy-btn" onclick="descargarStockCSV()" title="Descargar el resumen en CSV (abre en Excel)">⬇ CSV</button>
+      <button type="button" class="sy-btn" onclick="imprimirStockPDF()" title="Imprimir o guardar como PDF el resumen">🖨 PDF</button>
+    </div>
     <div id="sy-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px 16px"></div>
-    <div class="tbl-wrap" style="max-height:none"><table>
-      <thead><tr><th>Material</th><th>Dimensiones</th><th style="text-align:center">Inicio año</th><th style="text-align:center">Entradas − salidas</th><th style="text-align:center" id="sy-th-cons">Consumo</th><th style="text-align:center">En pendientes</th><th style="text-align:center">Stock actual</th><th style="text-align:center">Mínimo</th></tr></thead>
+    <div id="sy-alert" style="padding:0 16px 10px;font-size:12px;line-height:1.5"></div>
+    <div class="tbl-wrap" style="max-height:480px"><table>
+      <thead id="sy-thead"></thead>
       <tbody id="tb-sy"></tbody>
+      <tfoot id="tf-sy"></tfoot>
     </table></div>
     <div id="sy-note" style="padding:10px 16px;font-size:11px;color:var(--muted);line-height:1.5"></div>
+  </div>
+
+  <!-- Comparativa de años + ranking de consumo -->
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;align-items:start">
+    <div class="card" style="margin-bottom:0">
+      <div class="card-hdr"><span class="card-title" id="cmp-title">Consumo mensual por año</span></div>
+      <div class="card-body"><div style="height:240px"><canvas id="ch-cmp"></canvas></div>
+        <div id="cmp-deltas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;margin-top:10px"></div>
+        <div id="cmp-note" style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5"></div></div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <div class="card-hdr"><span class="card-title" id="rank-title">Ranking de consumo</span></div>
+      <div class="card-body" id="rank-body" style="max-height:330px;overflow-y:auto"></div>
+    </div>
   </div>
 
   <!-- Tabla stock + alertas -->
@@ -729,7 +761,7 @@ function stockYears(){
 }
 function msY(){
   var src=(DATA&&DATA.mensual_stock)||[];
-  return stockYear?src.filter(function(x){return String(x.mes).slice(0,4)===stockYear;}):src;
+  return src.filter(function(x){return(!stockYear||String(x.mes).slice(0,4)===stockYear)&&perOK(x.mes);});
 }
 function buildStockYearSelect(){
   var el=document.getElementById('stock-year-sel');
@@ -738,13 +770,12 @@ function buildStockYearSelect(){
   if(!el)return;
   el.innerHTML='<option value="">Todos los años</option>'+ys.map(function(y){return'<option value="'+y+'">'+y+'</option>';}).join('');
   el.value=stockYear;
+  fixStockCmp();syncStockSelects();
 }
 function setStockYear(v){
   stockYear=v;
-  renderStockKpis();
-  updateStockChart();
-  renderStockDonuts();
-  renderStockResumen();
+  fixStockCmp();syncStockSelects();
+  stockRefresh();
 }
 function stockDona(chart,elId,arr){
   var el=document.getElementById(elId);
@@ -761,6 +792,7 @@ function renderStockDonuts(){
   DATA.consumo_det.forEach(function(x){
     if(x.p||x.r||!x.m)return;
     if(stockYear&&x.y!==stockYear)return;
+    if(!perOK(x.mo))return;
     agg[x.m]=(agg[x.m]||0)+x.c;
   });
   function arr(kw){
@@ -770,74 +802,334 @@ function renderStockDonuts(){
   chAlu=stockDona(chAlu,'ch-alu',arr('aluminio'));
   chPvc=stockDona(chPvc,'ch-pvc',arr('pvc'));
 }
-function renderStockResumen(){
-  var tb=document.getElementById('tb-sy');
-  if(!tb||!DATA||!DATA.stock)return;
-  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
-  var nf=function(v){return(Math.round(v*100)/100).toLocaleString('es-ES');};
-  var yr=stockYear||'';
+// ── STOCK: periodo, comparación, agrupación, cobertura, ranking y descargas ──
+var STOCK_BASE_YEAR='2026'; // año al que corresponde la columna "Stock inicio año" del Excel
+var COB_MIN=2.5;            // meses de cobertura por debajo de los cuales se avisa
+var stockPer='',stockCmp=null,stockGrp='md',stockSort={k:'',d:1},stockResQ='',stockResOut=null,chCmp=null;
+var MES3=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+function perOK(mo){
+  if(!stockPer)return true;
+  var m=parseInt(String(mo||'').slice(5,7),10);if(!m)return false;
+  if(stockPer.charAt(0)==='T')return Math.ceil(m/3)===parseInt(stockPer.slice(1),10);
+  return m===parseInt(stockPer.slice(1),10);
+}
+function perLabel(){
+  if(!stockPer)return '';
+  if(stockPer.charAt(0)==='T')return stockPer;
+  return MES3[parseInt(stockPer.slice(1),10)-1]||'';
+}
+function fixStockCmp(){
+  var ys=stockYears();
+  if(!stockYear){stockCmp='';return;}
+  if(stockCmp===null||stockCmp===stockYear||(stockCmp&&ys.indexOf(stockCmp)<0)){
+    var i=ys.indexOf(stockYear);stockCmp=(i>=0&&ys[i+1])?ys[i+1]:'';
+  }
+}
+function syncStockSelects(){
+  var c=document.getElementById('stock-cmp-sel');
+  if(c){
+    var ys=stockYears().filter(function(y){return y!==stockYear;});
+    c.innerHTML='<option value="">Ninguno</option>'+ys.map(function(y){return'<option value="'+y+'">'+y+'</option>';}).join('');
+    c.value=stockCmp||'';c.disabled=!stockYear;
+  }
+  var p=document.getElementById('stock-per-sel');if(p)p.value=stockPer;
+  var g=document.getElementById('stock-grp-sel');if(g)g.value=stockGrp;
+}
+function stockRefresh(){
+  try{renderStockKpis();}catch(e){console.error(e);}
+  try{updateStockChart();}catch(e){console.error(e);}
+  try{renderStockDonuts();}catch(e){console.error(e);}
+  renderStockResumen();
+}
+function setStockPer(v){stockPer=v;stockRefresh();}
+function setStockCmp(v){stockCmp=v;stockRefresh();}
+function setStockGrp(v){stockGrp=v;stockRefresh();}
+function setStockResQ(v){stockResQ=String(v||'').toLowerCase();renderStockResumen();}
+function stockSortBy(k){
+  if(stockSort.k===k)stockSort.d=-stockSort.d;
+  else stockSort={k:k,d:(k==='mat'||k==='dim'||k==='cov')?1:-1};
+  renderStockResumen();
+}
+function stockFam(m){var w=String(m==null?'':m).trim().split(/\s+/)[0]||'—';return w.charAt(0).toUpperCase()+w.slice(1).toLowerCase();}
+
+// Cálculo común (tabla, tarjetas, ranking, exportación)
+function stockCalc(){
+  if(!DATA||!DATA.stock)return null;
+  var yr=stockYear||'',cmp=stockCmp||'';
   var det=DATA.consumo_det||[];
-  var fin={},finY={},pend={},meses={},nMes=0,nLay=0;
+  var keys={};DATA.stock.forEach(function(s){keys[stockKey(s.material,s.dimensiones)]=1;});
+  var fin={},cur={},cp={},pend={},mC={},mP={},nLay=0,nLayC=0;
   det.forEach(function(x){
     var k=stockKey(x.m,x.d);
     if(x.p){pend[k]=(pend[k]||0)+x.c;return;}
     fin[k]=(fin[k]||0)+x.c;
-    if(!yr||x.y===yr){finY[k]=(finY[k]||0)+x.c;nLay++;if(x.mo&&!meses[x.mo]){meses[x.mo]=1;nMes++;}}
+    if(!perOK(x.mo))return;
+    if(!yr||x.y===yr){cur[k]=(cur[k]||0)+x.c;nLay++;if(x.mo)mC[x.mo]=1;}
+    if(cmp&&x.y===cmp){cp[k]=(cp[k]||0)+x.c;nLayC++;if(x.mo)mP[x.mo]=1;}
   });
+  var nMes=Object.keys(mC).length,nMesC=Object.keys(mP).length;
   var cfg=getAlertCfg();
-  var keys={};
-  var T={ini:0,neto:0,cons:0,pend:0,act:0,min:0,bajo:0,hayIni:false};
-  var C='text-align:center';
-  var filas=DATA.stock.map(function(s){
-    var k=stockKey(s.material,s.dimensiones);keys[k]=1;
-    var cons=finY[k]||0,pe=pend[k]||0,ini=s.stock_inicio;
+  var base=(!yr||yr===STOCK_BASE_YEAR);
+  var covOf=function(act,cons,n){return(cons>0&&n>0)?act/(cons/n):null;};
+  var all=DATA.stock.map(function(s){
+    var k=stockKey(s.material,s.dimensiones),ini=s.stock_inicio,pe=pend[k]||0;
     var neto=(ini==null)?null:s.stock_actual-ini+(fin[k]||0)+pe;
     var isM=!cfg||cfg.indexOf(s.material+'|'+s.dimensiones)>=0;
-    var bajo=s.necesita&&isM;
-    T.cons+=cons;T.pend+=pe;T.act+=s.stock_actual;T.min+=s.stock_min;if(bajo)T.bajo++;
-    if(ini!=null){T.ini+=ini;T.neto+=neto;T.hayIni=true;}
-    var col=bajo?'var(--red)':s.stock_actual<=s.stock_min*1.2?'var(--amber)':'var(--green)';
-    var nCol=(neto==null||Math.abs(neto)<0.005)?'var(--muted)':neto>0?'var(--green)':'var(--red)';
-    return'<tr style="'+(bajo?'background:rgba(245,101,101,0.04)':'')+'"><td style="font-weight:500">'+esc(s.material)+'</td><td>'+esc(s.dimensiones)+'</td>'
-      +'<td style="'+C+'">'+(ini==null?'—':nf(ini))+'</td>'
-      +'<td style="'+C+';color:'+nCol+'">'+(neto==null?'—':(neto>0.005?'+':'')+nf(neto))+'</td>'
-      +'<td style="'+C+';font-weight:600">'+nf(cons)+'</td>'
-      +'<td style="'+C+';color:var(--muted)">'+(pe?nf(pe):'—')+'</td>'
-      +'<td style="'+C+';font-weight:700;color:'+col+'">'+nf(s.stock_actual)+'</td>'
-      +'<td style="'+C+';color:var(--muted)">'+nf(s.stock_min)+'</td></tr>';
+    var bajo=(s.necesita&&isM)?1:0,cons=cur[k]||0,cov=covOf(s.stock_actual,cons,nMes);
+    return{mat:s.material,dim:s.dimensiones,fam:stockFam(s.material),ini:base?ini:null,neto:base?neto:null,cons:cons,cmp:cp[k]||0,
+      pend:pe,act:s.stock_actual,min:s.stock_min,bajo:bajo,cob:(!bajo&&cov!=null&&cov<COB_MIN)?1:0,cov:cov,n:1};
+  });
+  var rows=all;
+  if(stockGrp==='fam'){
+    var g={},ord=[];
+    all.forEach(function(r){
+      var o=g[r.fam];
+      if(!o){o=g[r.fam]={mat:r.fam,dim:'',fam:r.fam,ini:null,neto:null,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,n:0};ord.push(o);}
+      o.n++;o.cons+=r.cons;o.cmp+=r.cmp;o.pend+=r.pend;o.act+=r.act;o.min+=r.min;o.bajo+=r.bajo;o.cob+=r.cob;
+      if(r.ini!=null)o.ini=(o.ini||0)+r.ini;
+      if(r.neto!=null)o.neto=(o.neto||0)+r.neto;
+    });
+    rows=ord.map(function(o){o.dim=o.n+(o.n===1?' material':' materiales');o.cov=covOf(o.act,o.cons,nMes);return o;});
+  }
+  rows.forEach(function(r){r.dl=r.cmp>0?(r.cons-r.cmp)/r.cmp*100:null;r.est=r.bajo*2+(r.cob?1:0);});
+  var T={ini:0,neto:0,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,hayIni:false};
+  all.forEach(function(r){T.cons+=r.cons;T.cmp+=r.cmp;T.pend+=r.pend;T.act+=r.act;T.min+=r.min;T.bajo+=r.bajo;T.cob+=r.cob;
+    if(r.ini!=null){T.ini+=r.ini;T.neto+=r.neto;T.hayIni=true;}});
+  return{yr:yr,cmp:cmp,det:det,keys:keys,all:all,rows:rows,T:T,nMes:nMes,nMesC:nMesC,nLay:nLay,nLayC:nLayC,base:base};
+}
+
+function renderStockResumen(){
+  var tb=document.getElementById('tb-sy');
+  if(!tb||!DATA||!DATA.stock)return;
+  var C=stockCalc();if(!C)return;
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+  var nf=function(v){return(Math.round(v*100)/100).toLocaleString('es-ES');};
+  var n1=function(v){return(Math.round(v*10)/10).toLocaleString('es-ES');};
+  var dl=function(v){return v==null?'—':(v>=0?'▲ ':'▼ ')+n1(Math.abs(v))+' %';};
+  var yr=C.yr,cmp=C.cmp,T=C.T,per=perLabel();
+  var lbl=(yr||'todos los años')+(per?' · '+per:'');
+  var CC='text-align:center';
+  // columnas
+  var cols=[['mat','Material','l'],['dim','Dimensiones','l'],['ini','Inicio año'],['neto','Entradas − salidas'],['cons','Consumo '+(yr||'total')+(per?' '+per:'')]];
+  if(cmp)cols.push(['cmp','Consumo '+cmp+(per?' '+per:'')],['dl','Δ %']);
+  cols.push(['pend','En pendientes'],['act','Stock actual'],['min','Mínimo'],['cov','Cobertura'],['est','Estado']);
+  // filtro de búsqueda y orden
+  var rows=C.rows.filter(function(r){return!stockResQ||(r.mat+' '+r.dim+' '+r.fam).toLowerCase().indexOf(stockResQ)>=0;});
+  var sk=stockSort.k;
+  if(sk){
+    rows=rows.slice().sort(function(a,b){
+      var x=a[sk],y=b[sk];
+      if(sk==='mat'||sk==='dim')return String(x).localeCompare(String(y),'es')*stockSort.d;
+      if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;
+      return(x-y)*stockSort.d;
+    });
+  }
+  // cabecera ordenable
+  var th=document.getElementById('sy-thead');
+  th.innerHTML='<tr>'+cols.map(function(c){
+    var ar=stockSort.k===c[0]?(stockSort.d>0?' ▲':' ▼'):'';
+    return'<th data-k="'+c[0]+'" style="'+(c[2]==='l'?'':CC)+'">'+esc(c[1])+ar+'</th>';
+  }).join('')+'</tr>';
+  th.onclick=function(e){var t=e.target.closest?e.target.closest('th[data-k]'):null;if(t)stockSortBy(t.getAttribute('data-k'));};
+  // filas
+  var out=[];
+  var estTxt=function(r){
+    if(stockGrp==='fam'){
+      if(r.bajo)return{t:'▲ '+r.bajo+' bajo mín.',c:'var(--red)',p:'▲ '+r.bajo+' bajo mín.'};
+      if(r.cob)return{t:'◆ '+r.cob+' cob. baja',c:'var(--amber)',p:'◆ '+r.cob+' cob. baja'};
+      return{t:'● OK',c:'var(--green)',p:'OK'};
+    }
+    if(r.bajo)return{t:'▲ Bajo mínimo',c:'var(--red)',p:'Bajo mínimo'};
+    if(r.cob)return{t:'◆ Cobertura baja',c:'var(--amber)',p:'Cobertura baja'};
+    return{t:'● OK',c:'var(--green)',p:'OK'};
+  };
+  var body=rows.map(function(r){
+    var e=estTxt(r),bajo=r.bajo>0;
+    var col=bajo?'var(--red)':r.act<=r.min*1.2?'var(--amber)':'var(--green)';
+    var nCol=(r.neto==null||Math.abs(r.neto)<0.005)?'var(--muted)':r.neto>0?'var(--green)':'var(--red)';
+    var cvC=r.cov==null?'var(--muted)':(bajo||r.cov<COB_MIN)?(bajo?'var(--red)':'var(--amber)'):'var(--green)';
+    var rowv=[r.mat,r.dim,r.ini,r.neto,r.cons];
+    if(cmp)rowv.push(r.cmp,r.dl==null?null:Math.round(r.dl*10)/10);
+    rowv.push(r.pend,r.act,r.min,r.cov==null?null:Math.round(r.cov*10)/10,e.p);
+    out.push(rowv);
+    var h='<tr style="'+(bajo?'background:rgba(245,101,101,0.04)':'')+'"><td style="font-weight:500">'+esc(r.mat)+'</td><td>'+esc(r.dim)+'</td>'
+      +'<td style="'+CC+'">'+(r.ini==null?'—':nf(r.ini))+'</td>'
+      +'<td style="'+CC+';color:'+nCol+'">'+(r.neto==null?'—':(r.neto>0.005?'+':'')+nf(r.neto))+'</td>'
+      +'<td style="'+CC+';font-weight:600">'+nf(r.cons)+'</td>';
+    if(cmp)h+='<td style="'+CC+';color:var(--muted)">'+nf(r.cmp)+'</td><td style="'+CC+';color:var(--muted)">'+dl(r.dl)+'</td>';
+    h+='<td style="'+CC+';color:var(--muted)">'+(r.pend?nf(r.pend):'—')+'</td>'
+      +'<td style="'+CC+';font-weight:700;color:'+col+'">'+nf(r.act)+'</td>'
+      +'<td style="'+CC+';color:var(--muted)">'+nf(r.min)+'</td>'
+      +'<td style="'+CC+';font-weight:600;color:'+cvC+'">'+(r.cov==null?'—':n1(r.cov)+' m')+'</td>'
+      +'<td style="'+CC+';font-weight:600;color:'+e.c+'">'+e.t+'</td></tr>';
+    return h;
   }).join('');
-  var tot='<tr style="background:var(--surface2);font-weight:700"><td colspan="2">TOTAL</td>'
-    +'<td style="'+C+'">'+(T.hayIni?nf(T.ini):'—')+'</td>'
-    +'<td style="'+C+'">'+(T.hayIni?(T.neto>0.005?'+':'')+nf(T.neto):'—')+'</td>'
-    +'<td style="'+C+'">'+nf(T.cons)+'</td>'
-    +'<td style="'+C+'">'+nf(T.pend)+'</td>'
-    +'<td style="'+C+'">'+nf(T.act)+'</td>'
-    +'<td style="'+C+'">'+nf(T.min)+'</td></tr>';
-  tb.innerHTML=filas+tot;
-  var lbl=yr||'todos los años';
+  tb.innerHTML=body||'<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">Sin resultados</td></tr>';
+  // fila TOTAL (suma de lo que se ve)
+  var vis=rows;
+  var S={ini:0,neto:0,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,hi:false};
+  vis.forEach(function(r){S.cons+=r.cons;S.cmp+=r.cmp;S.pend+=r.pend;S.act+=r.act;S.min+=r.min;S.bajo+=r.bajo;S.cob+=r.cob;if(r.ini!=null){S.ini+=r.ini;S.neto+=r.neto;S.hi=true;}});
+  var Sc=(S.cons>0&&C.nMes>0)?S.act/(S.cons/C.nMes):null;
+  var tr='<tr><td>TOTAL ('+vis.length+')</td><td></td>'
+    +'<td style="'+CC+'">'+(S.hi?nf(S.ini):'—')+'</td>'
+    +'<td style="'+CC+'">'+(S.hi?(S.neto>0.005?'+':'')+nf(S.neto):'—')+'</td>'
+    +'<td style="'+CC+'">'+nf(S.cons)+'</td>';
+  if(cmp)tr+='<td style="'+CC+'">'+nf(S.cmp)+'</td><td style="'+CC+'">'+dl(S.cmp>0?(S.cons-S.cmp)/S.cmp*100:null)+'</td>';
+  tr+='<td style="'+CC+'">'+nf(S.pend)+'</td><td style="'+CC+'">'+nf(S.act)+'</td><td style="'+CC+'">'+nf(S.min)+'</td>'
+    +'<td style="'+CC+'">'+(Sc==null?'—':n1(Sc)+' m')+'</td>'
+    +'<td style="'+CC+';color:'+(S.bajo?'var(--red)':S.cob?'var(--amber)':'var(--green)')+'">'+(S.bajo?'▲ '+S.bajo+' bajo mín.':S.cob?'◆ '+S.cob+' cob. baja':'● OK')+'</td></tr>';
+  document.getElementById('tf-sy').innerHTML=tr;
+  var totv=['TOTAL ('+vis.length+')','',S.hi?S.ini:null,S.hi?S.neto:null,S.cons];
+  if(cmp)totv.push(S.cmp,S.cmp>0?Math.round((S.cons-S.cmp)/S.cmp*1000)/10:null);
+  totv.push(S.pend,S.act,S.min,Sc==null?null:Math.round(Sc*10)/10,S.bajo?S.bajo+' bajo mín.':S.cob?S.cob+' cob. baja':'OK');
+  stockResOut={titulo:'Resumen de stock · '+lbl,cols:cols.map(function(c){return c[1];}),rows:out,tot:totv,cmp:cmp,grp:stockGrp,yr:yr,per:per};
+  // cabecera de la tarjeta, tarjetas resumen, avisos
   document.getElementById('sy-title').textContent='Resumen de stock · '+lbl;
-  document.getElementById('sy-th-cons').textContent='Consumo '+(yr||'total');
+  var vs=function(a,b){return(cmp&&b>0)?' · '+dl((a-b)/b*100)+' vs '+cmp:'';};
   var chip=function(l,v,sub,col){return'<div class="kpi" style="padding:10px 14px"><div class="kpi-lbl">'+l+'</div><div class="kpi-val" style="font-size:22px;color:'+(col||'var(--text)')+'">'+v+'</div><div class="kpi-sub">'+sub+'</div></div>';};
+  var media=C.nMes?T.cons/C.nMes:0,mediaC=C.nMesC?T.cmp/C.nMesC:0;
   document.getElementById('sy-kpis').innerHTML=
-     chip('Planchas consumidas',nf(T.cons),lbl,'var(--blue)')
-    +chip('Layouts finalizados',nf(nLay),lbl)
-    +chip('Media mensual',nMes?nf(T.cons/nMes):'—','planchas/mes · '+nMes+' meses con corte')
+     chip('Planchas consumidas',nf(T.cons),lbl+vs(T.cons,T.cmp),'var(--blue)')
+    +chip('Layouts finalizados',nf(C.nLay),lbl+vs(C.nLay,C.nLayC))
+    +chip('Media mensual',C.nMes?nf(media):'—','planchas/mes · '+C.nMes+' meses con corte'+vs(media,mediaC))
     +chip('Pendiente de cortar',nf(T.pend),'planchas en layouts pendientes','var(--amber)')
     +chip('Stock actual total',nf(T.act),'planchas en almacén','var(--green)')
-    +chip('Bajo mínimo',T.bajo,T.bajo===1?'material a reponer':'materiales a reponer',T.bajo?'var(--red)':'var(--green)');
-  // Aviso: capas de layouts cuyo material+dimensiones no coincide con ninguna fila de Stock
+    +chip('Bajo mínimo',T.bajo,(T.bajo===1?'material a reponer':'materiales a reponer')+(T.cob?' · '+T.cob+' con cobertura baja':''),T.bajo?'var(--red)':'var(--green)');
+  var cb=C.all.filter(function(r){return r.cob;});
+  document.getElementById('sy-alert').innerHTML=cb.length
+    ?'<span style="color:var(--amber);font-weight:700">◆ Cobertura baja (menos de '+String(COB_MIN).replace('.',',')+' meses al ritmo de '+esc(lbl)+'):</span> '
+      +cb.map(function(r){return esc(r.mat+' '+r.dim)+' <span style="color:var(--muted)">('+n1(r.cov)+' meses)</span>';}).join(' · ')
+    :'';
   var sin={};
-  det.forEach(function(x){
-    if(!x.d||!x.m||keys[stockKey(x.m,x.d)])return;
+  C.det.forEach(function(x){
+    if(!x.d||!x.m||C.keys[stockKey(x.m,x.d)])return;
     var n=x.m+' '+x.d;sin[n]=(sin[n]||0)+x.c;
   });
   var sinK=Object.keys(sin);
-  var nota='<strong>Consumo</strong> = capas de layouts finalizados'+(yr?' en '+yr:'')+' (por fecha fin). '
+  var nota='<strong>Consumo</strong> = capas de layouts finalizados'+(yr?' en '+yr:'')+(per?' ('+per+')':'')+' (por fecha fin). '
+    +'<strong>Cobertura</strong> = stock actual ÷ consumo medio mensual del periodo (meses con corte). '
     +'<strong>Entradas − salidas</strong> = stock actual − inicio de año + capas descontadas, es decir, lo que el Excel suma desde las hojas Entrada y Salida (neto). '
     +'El Excel descuenta del stock todos los layouts, también los pendientes.';
+  if(!C.base)nota+='<br><span style="color:var(--amber)">Inicio año y Entradas − salidas corresponden al año base '+STOCK_BASE_YEAR+'; en '+esc(yr)+' se muestran como — hasta disponer de las fechas de entradas y salidas.</span>';
+  if(stockGrp==='fam')nota+='<br>Agrupado por familia (primera palabra del material): el estado indica cuántos materiales de la familia están bajo mínimo o con cobertura baja.';
   if(sinK.length)nota+='<br><span style="color:var(--amber)">⚠ Layouts con material/dimensiones que no coinciden con ninguna fila de Stock (no descuentan stock): '
     +sinK.slice(0,6).map(function(n){return esc(n)+' ('+sin[n]+')';}).join(', ')+(sinK.length>6?'…':'')+'</span>';
   document.getElementById('sy-note').innerHTML=nota;
+  try{renderStockCmp(C);}catch(e){console.error('cmp error:',e);}
+  try{renderStockRank(C);}catch(e){console.error('rank error:',e);}
+}
+
+// Comparativa mensual entre años
+function renderStockCmp(C){
+  var el=document.getElementById('ch-cmp');if(!el)return;
+  var yr=C.yr,cmp=C.cmp;
+  var yrs=yr?[yr].concat(cmp?[cmp]:[]):stockYears().slice(0,3);
+  var ser={},last={};
+  yrs.forEach(function(y){ser[y]=[0,0,0,0,0,0,0,0,0,0,0,0];last[y]=-1;});
+  C.det.forEach(function(x){
+    if(x.p||!x.mo||!ser[x.y])return;
+    var m=parseInt(x.mo.slice(5,7),10)-1;if(m<0||m>11)return;
+    if(!C.keys[stockKey(x.m,x.d)])return;
+    if(m>last[x.y])last[x.y]=m;
+    ser[x.y][m]+=x.c;
+  });
+  var colors=yr?['#4a9eff','#7b8099']:['#4a9eff','#7b8099','#f5a623'];
+  var ds=yrs.map(function(y,i){
+    return{label:y,data:ser[y].map(function(v,m){return m>last[y]?null:v;}),borderColor:colors[i],backgroundColor:colors[i],
+      borderWidth:i===0?2.5:2,pointRadius:3,tension:.25,spanGaps:false};
+  });
+  if(chCmp){chCmp.destroy();chCmp=null;}
+  chCmp=new Chart(el,{type:'line',data:{labels:MES3,datasets:ds},options:{responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10,padding:8}}},
+    scales:{x:{grid:{color:'rgba(255,255,255,.05)'}},y:{beginAtZero:true,grid:{color:'rgba(255,255,255,.05)'}}}}});
+  document.getElementById('cmp-title').textContent='Consumo mensual · '+yrs.join(' vs ');
+  var d=document.getElementById('cmp-deltas'),note=document.getElementById('cmp-note');
+  d.innerHTML='';note.textContent='';
+  if(yr&&cmp){
+    var h='';
+    for(var m=0;m<=last[yr];m++){
+      var a=ser[yr][m],b=ser[cmp][m],p=b>0?(a-b)/b*100:null;
+      h+='<div style="background:var(--surface2);border-radius:8px;padding:6px 8px;text-align:center"><div style="font-size:10px;color:var(--muted)">'+MES3[m]+'</div>'
+        +'<div style="font-size:13px;font-weight:700">'+a+'</div>'
+        +'<div style="font-size:11px;font-weight:600;color:var(--muted)">'+(p==null?'—':(p>=0?'▲ ':'▼ ')+(Math.round(Math.abs(p)*10)/10).toLocaleString('es-ES')+' %')+'</div></div>';
+    }
+    d.innerHTML=h;
+    note.textContent='Planchas por mes de '+yr+' (arriba) y variación frente a '+cmp+'. El periodo elegido no recorta este gráfico.';
+  }else if(yr){
+    note.textContent=stockYears().length>1?'Elige un año en «Comparar con» para ver la variación mes a mes.':'Solo hay datos de un año: la comparativa aparecerá cuando haya layouts de otro año.';
+  }else{
+    note.textContent='Mostrando los últimos años con datos. Elige un año concreto para ver la variación en %.';
+  }
+}
+
+// Ranking de consumo
+function renderStockRank(C){
+  var el=document.getElementById('rank-body');if(!el)return;
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
+  var fams=[];C.all.forEach(function(r){if(fams.indexOf(r.fam)<0)fams.push(r.fam);});
+  var list=C.rows.filter(function(r){return r.cons>0;}).slice().sort(function(a,b){return b.cons-a.cons;}).slice(0,15);
+  document.getElementById('rank-title').textContent='Ranking de consumo · '+(C.yr||'todos los años')+(perLabel()?' · '+perLabel():'');
+  if(!list.length){el.innerHTML='<div style="color:var(--muted);font-size:12px;padding:8px 0">Sin consumo en este periodo.</div>';return;}
+  var mx=list[0].cons,tot=C.T.cons||1;
+  el.innerHTML=list.map(function(r){
+    var col=PAL[Math.max(0,fams.indexOf(r.fam))%PAL.length];
+    var d=(C.cmp&&r.cmp>0)?((r.cons-r.cmp)/r.cmp*100):null;
+    return'<div style="display:grid;grid-template-columns:minmax(120px,1.2fr) minmax(60px,2fr) 96px;gap:10px;align-items:center;margin-bottom:7px">'
+      +'<div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(r.mat+' '+r.dim)+'">'+esc(r.mat)+'<div style="font-size:10.5px;color:var(--muted);font-weight:400">'+esc(r.dim)+'</div></div>'
+      +'<div style="height:12px;border-radius:4px;background:var(--surface2);overflow:hidden"><div style="height:12px;border-radius:4px;background:'+col+';width:'+(r.cons/mx*100).toFixed(0)+'%"></div></div>'
+      +'<div style="text-align:right"><span style="font-weight:700">'+(Math.round(r.cons*100)/100).toLocaleString('es-ES')+'</span> <span style="font-size:10.5px;color:var(--muted)">'+(Math.round(r.cons/tot*1000)/10).toLocaleString('es-ES')+' %</span>'
+      +(d==null?'':'<div style="font-size:10.5px;color:var(--muted)">'+(d>=0?'▲ ':'▼ ')+(Math.round(Math.abs(d)*10)/10).toLocaleString('es-ES')+' % vs '+esc(C.cmp)+'</div>')+'</div></div>';
+  }).join('')
+  +'<div style="font-size:10.5px;color:var(--muted);margin-top:6px;display:flex;gap:10px;flex-wrap:wrap">'
+  +fams.map(function(f,i){return'<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:'+PAL[i%PAL.length]+'"></span>'+esc(f)+'</span>';}).join('')+'</div>';
+}
+
+// Descargar CSV (separador ; y coma decimal: se abre directo en Excel en español)
+function descargarStockCSV(){
+  var o=stockResOut;if(!o){alert('No hay datos de stock para descargar.');return;}
+  var q=function(v){
+    if(v==null)return'';
+    if(typeof v==='number')return String(v).replace('.',',');
+    return'"'+String(v).replace(/"/g,'""')+'"';
+  };
+  var lines=[o.cols.map(q).join(';')].concat(o.rows.map(function(r){return r.map(q).join(';');}));
+  lines.push(o.tot.map(q).join(';'));
+  var blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='stock_'+(o.yr||'todos')+(o.per?'_'+o.per:'')+(o.grp==='fam'?'_familias':'')+'.csv';
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);if(a.parentNode)a.parentNode.removeChild(a);},1000);
+}
+
+// Imprimir / guardar PDF del resumen
+function imprimirStockPDF(){
+  var o=stockResOut;if(!o){alert('No hay datos de stock para imprimir.');return;}
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
+  var fm=function(v){return v==null?'—':typeof v==='number'?(Math.round(v*100)/100).toLocaleString('es-ES'):esc(v);};
+  var ahora=new Date();
+  var fecha=ahora.toLocaleDateString('es-ES')+' '+ahora.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+  var css='@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:10px}'
+    +'h1{font-size:16px;margin:0 0 3px}p.sub{margin:0 0 8px;color:#444;font-size:10px}'
+    +'table{width:100%;border-collapse:collapse}th{background:#e9edf3;text-align:center;padding:5px 6px;border:1px solid #b9c0cc;font-size:9px;text-transform:uppercase}'
+    +'td{padding:4px 6px;border:1px solid #cdd3dd;text-align:center}td.l,th.l{text-align:left}tr.t td{background:#e9edf3;font-weight:700}tr{page-break-inside:avoid}thead{display:table-header-group}';
+  var head='<tr>'+o.cols.map(function(c,i){return'<th class="'+(i<2?'l':'')+'">'+esc(c)+'</th>';}).join('')+'</tr>';
+  var body=o.rows.map(function(r){return'<tr>'+r.map(function(v,i){return'<td class="'+(i<2?'l':'')+'">'+fm(v)+'</td>';}).join('')+'</tr>';}).join('');
+  var tot='<tr class="t">'+o.tot.map(function(v,i){return'<td class="'+(i<2?'l':'')+'">'+fm(v)+'</td>';}).join('')+'</tr>';
+  var doc='<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>'+esc(o.titulo)+'</title><style>'+css+'</style></head><body>'
+    +'<h1>'+esc(o.titulo)+'</h1><p class="sub">'+(o.cmp?'Comparado con '+esc(o.cmp)+' · ':'')+(o.grp==='fam'?'Agrupado por familia · ':'')+'Impreso: '+esc(fecha)+'</p>'
+    +'<table><thead>'+head+'</thead><tbody>'+body+tot+'</tbody></table></body></html>';
+  var f=document.createElement('iframe');
+  f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(f);
+  var w=f.contentWindow;
+  w.document.open();w.document.write(doc);w.document.close();
+  var tOld=document.title;
+  document.title=o.titulo+' '+ahora.toISOString().slice(0,10);
+  var limpiar=function(){document.title=tOld;if(f.parentNode)f.parentNode.removeChild(f);};
+  w.onafterprint=limpiar;
+  setTimeout(function(){try{w.focus();w.print();}catch(e){limpiar();alert('No se pudo abrir la impresión: '+e.message);}},250);
+  setTimeout(function(){if(f.parentNode)limpiar();},120000);
 }
 
 function updateStockChart(){
