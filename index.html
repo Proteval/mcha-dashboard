@@ -77,9 +77,15 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);font-
 .tbl-wrap{overflow-x:auto;max-height:460px;overflow-y:auto}
 #sy-thead th[data-k]{cursor:pointer;user-select:none}
 #sy-thead th[data-k]:hover{color:var(--text)}
-#tf-sy td{position:sticky;bottom:0;background:var(--surface2);border-top:1px solid var(--border2);border-bottom:none;font-weight:700;z-index:1}
+#tf-sy td,#tf-mov td{position:sticky;bottom:0;background:var(--surface2);border-top:1px solid var(--border2);border-bottom:none;font-weight:700;z-index:1}
 .sy-btn{background:var(--surface3);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit}
 .sy-btn:hover{border-color:var(--blue)}
+.stk-tab{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 18px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;font-family:inherit}
+.stk-tab:hover{color:var(--text)}
+.stk-tab.on{color:var(--blue);border-bottom-color:var(--blue)}
+.stk-pane{display:none}
+.stk-pane.on{display:block}
+#sy-alert:not(:empty){padding:10px 14px;margin-bottom:12px;border:1px solid rgba(245,166,35,.4);background:rgba(245,166,35,.08);border-radius:10px;font-size:12px;line-height:1.5}
 .sy-lbl{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 table{width:100%;border-collapse:collapse;font-size:12px}
 thead{position:sticky;top:0;z-index:2}
@@ -141,6 +147,7 @@ tr:hover td{background:rgba(255,255,255,.025)}
   <div class="cfg-f"><label>CSV Layouts</label><input type="text" id="cfg-url-layouts" placeholder="https://www.dropbox.com/scl/fi/..."></div>
   <div class="cfg-f"><label>CSV OF</label><input type="text" id="cfg-url-of" placeholder="enlace MCHA_of.csv"></div>
   <div class="cfg-f"><label>CSV Stock</label><input type="text" id="cfg-url-stock" placeholder="enlace MCHA_stock.csv"></div>
+  <div class="cfg-f"><label>CSV Movimientos</label><input type="text" id="cfg-url-mov" placeholder="enlace MCHA_movimientos.csv"></div>
   <div class="cfg-f"><label>Auto-sync</label>
     <select id="cfg-iv"><option value="0">Manual</option><option value="5" selected>Cada 5 min</option><option value="15">Cada 15 min</option><option value="30">Cada 30 min</option><option value="60">Cada hora</option></select>
   </div>
@@ -154,7 +161,7 @@ tr:hover td{background:rgba(255,255,255,.025)}
     <h2>Conectar con Dropbox</h2>
     <p class="sub">Pega los 3 enlaces compartidos de los CSV que genera la macro al guardar el Excel.</p>
     <div class="steps"><ol>
-      <li>Guarda el Excel → crea <span>MCHA_layouts.csv</span>, <span>MCHA_of.csv</span>, <span>MCHA_stock.csv</span></li>
+      <li>Guarda el Excel → crea <span>MCHA_layouts.csv</span>, <span>MCHA_of.csv</span>, <span>MCHA_stock.csv</span> y <span>MCHA_movimientos.csv</span> (macro v4)</li>
       <li>Dropbox web → clic derecho en cada CSV → <span>Compartir → Copiar enlace</span></li>
       <li>Pega los 3 enlaces abajo</li>
     </ol></div>
@@ -162,6 +169,7 @@ tr:hover td{background:rgba(255,255,255,.025)}
       <div class="wiz-field"><label>MCHA_layouts.csv</label><input type="text" id="wiz-layouts" placeholder="https://www.dropbox.com/scl/fi/..."></div>
       <div class="wiz-field"><label>MCHA_of.csv</label><input type="text" id="wiz-of" placeholder="https://www.dropbox.com/scl/fi/..."></div>
       <div class="wiz-field"><label>MCHA_stock.csv</label><input type="text" id="wiz-stock" placeholder="https://www.dropbox.com/scl/fi/..."></div>
+      <div class="wiz-field"><label>MCHA_movimientos.csv (opcional)</label><input type="text" id="wiz-mov" placeholder="https://www.dropbox.com/scl/fi/..."></div>
     </div>
     <button class="wiz-btn" onclick="wizConnect()">Conectar →</button>
     <button class="wiz-skip" onclick="useFallback()">Usar datos de ejemplo sin Dropbox</button>
@@ -255,10 +263,72 @@ tr:hover td{background:rgba(255,255,255,.025)}
     <label class="sy-lbl">Agrupar <select class="f-select" id="stock-grp-sel" onchange="setStockGrp(this.value)"><option value="md">Material · dimensiones</option><option value="fam">Familia</option></select></label>
     <span style="font-size:11px;color:var(--dim)">Afecta a los gráficos, las tarjetas de media, el resumen, la comparativa y el ranking</span>
   </div>
-  <!-- 3 tarjetas superiores configurables -->
-  <div class="kpi-row" id="st-kpis-top" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"></div>
+  <!-- Franja de tarjetas siempre visible -->
+  <div id="sy-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px"></div>
+  <div id="sy-alert"></div>
   <div id="st-status"></div>
 
+  <!-- Subpestañas -->
+  <div id="stk-tabs" style="display:flex;gap:4px;border-bottom:1px solid var(--border2);margin:6px 0 14px;flex-wrap:wrap">
+    <button type="button" class="stk-tab on" data-tab="balance" onclick="stockTab('balance')">Balance</button>
+    <button type="button" class="stk-tab" data-tab="evol" onclick="stockTab('evol')">Evolución</button>
+    <button type="button" class="stk-tab" data-tab="consumo" onclick="stockTab('consumo')">Consumo</button>
+    <button type="button" class="stk-tab" data-tab="mov" onclick="stockTab('mov')">Movimientos</button>
+  </div>
+
+  <!-- ══ Balance ══ -->
+  <div class="stk-pane on" id="stk-pane-balance">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-title" id="sy-title">Resumen anual</span>
+        <input class="search-input" style="width:150px;flex:none" placeholder="Buscar..." oninput="setStockResQ(this.value)">
+        <button type="button" class="sy-btn" onclick="descargarStockCSV()" title="Descargar el resumen en CSV (abre en Excel)">⬇ CSV</button>
+        <button type="button" class="sy-btn" onclick="imprimirStockPDF()" title="Imprimir o guardar como PDF el resumen">🖨 PDF</button>
+      </div>
+      <div class="tbl-wrap" style="max-height:480px"><table>
+        <thead id="sy-thead"></thead>
+        <tbody id="tb-sy"></tbody>
+        <tfoot id="tf-sy"></tfoot>
+      </table></div>
+      <div id="sy-note" style="padding:10px 16px;font-size:11px;color:var(--muted);line-height:1.5"></div>
+    </div>
+  <!-- Tabla stock + alertas -->
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">Resumen por material</span>
+      <select class="f-select" id="stock-mat-sel" onchange="filterStockByMat(this.value)"><option value="">Todos</option></select>
+      <span id="stock-avg-badge" style="display:none;font-size:11px;padding:3px 10px;border-radius:20px;background:var(--blue-dim);color:var(--blue)"></span>
+      <input class="search-input" style="width:150px;flex:none" placeholder="Buscar..." oninput="filterStock(this.value)">
+    </div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Material</th><th>Dimensiones</th><th>Stock actual</th><th>Stock mínimo</th><th>Repos.</th></tr></thead>
+      <tbody id="tb-stock"></tbody>
+    </table></div>
+  </div>
+
+  </div>
+
+  <!-- ══ Evolución ══ -->
+  <div class="stk-pane" id="stk-pane-evol">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;align-items:start">
+      <div class="card" style="margin-bottom:0">
+        <div class="card-hdr"><span class="card-title" id="evo-title">Stock a fin de mes</span>
+          <select class="f-select" id="evo-mat" onchange="setEvoMat(this.value)" style="max-width:200px"><option value="">Total</option></select></div>
+        <div class="card-body"><div style="height:260px"><canvas id="ch-evo"></canvas></div>
+          <div id="evo-note" style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5"></div></div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="card-hdr"><span class="card-title" id="cmp-title">Consumo mensual por año</span></div>
+        <div class="card-body"><div style="height:240px"><canvas id="ch-cmp"></canvas></div>
+          <div id="cmp-deltas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;margin-top:10px"></div>
+          <div id="cmp-note" style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ Consumo ══ -->
+  <div class="stk-pane" id="stk-pane-consumo">
+    <div class="kpi-row" id="st-kpis-top" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"></div>
   <!-- Gráfico mensual + 2 donas -->
   <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:14px;align-items:start">
     <div class="card" style="margin-bottom:0">
@@ -284,50 +354,28 @@ tr:hover td{background:rgba(255,255,255,.025)}
   <!-- Tarjetas laterales consumo mensual -->
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px" id="st-kpis"></div>
 
-  <!-- Resumen anual de stock (totales) -->
-  <div class="card">
-    <div class="card-hdr">
-      <span class="card-title" id="sy-title">Resumen anual</span>
-      <input class="search-input" style="width:150px;flex:none" placeholder="Buscar..." oninput="setStockResQ(this.value)">
-      <button type="button" class="sy-btn" onclick="descargarStockCSV()" title="Descargar el resumen en CSV (abre en Excel)">⬇ CSV</button>
-      <button type="button" class="sy-btn" onclick="imprimirStockPDF()" title="Imprimir o guardar como PDF el resumen">🖨 PDF</button>
-    </div>
-    <div id="sy-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px 16px"></div>
-    <div id="sy-alert" style="padding:0 16px 10px;font-size:12px;line-height:1.5"></div>
-    <div class="tbl-wrap" style="max-height:480px"><table>
-      <thead id="sy-thead"></thead>
-      <tbody id="tb-sy"></tbody>
-      <tfoot id="tf-sy"></tfoot>
-    </table></div>
-    <div id="sy-note" style="padding:10px 16px;font-size:11px;color:var(--muted);line-height:1.5"></div>
-  </div>
-
-  <!-- Comparativa de años + ranking de consumo -->
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;align-items:start">
-    <div class="card" style="margin-bottom:0">
-      <div class="card-hdr"><span class="card-title" id="cmp-title">Consumo mensual por año</span></div>
-      <div class="card-body"><div style="height:240px"><canvas id="ch-cmp"></canvas></div>
-        <div id="cmp-deltas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;margin-top:10px"></div>
-        <div id="cmp-note" style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5"></div></div>
-    </div>
-    <div class="card" style="margin-bottom:0">
+    <div class="card">
       <div class="card-hdr"><span class="card-title" id="rank-title">Ranking de consumo</span></div>
-      <div class="card-body" id="rank-body" style="max-height:330px;overflow-y:auto"></div>
+      <div class="card-body" id="rank-body" style="max-height:360px;overflow-y:auto"></div>
     </div>
   </div>
 
-  <!-- Tabla stock + alertas -->
-  <div class="card">
-    <div class="card-hdr">
-      <span class="card-title">Resumen por material</span>
-      <select class="f-select" id="stock-mat-sel" onchange="filterStockByMat(this.value)"><option value="">Todos</option></select>
-      <span id="stock-avg-badge" style="display:none;font-size:11px;padding:3px 10px;border-radius:20px;background:var(--blue-dim);color:var(--blue)"></span>
-      <input class="search-input" style="width:150px;flex:none" placeholder="Buscar..." oninput="filterStock(this.value)">
+  <!-- ══ Movimientos ══ -->
+  <div class="stk-pane" id="stk-pane-mov">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-title" id="mov-title">Movimientos de almacén</span>
+        <select class="f-select" id="mov-tipo" onchange="setMovTipo(this.value)"><option value="">Entradas y salidas</option><option value="E">Solo entradas</option><option value="S">Solo salidas</option></select>
+        <input class="search-input" style="width:150px;flex:none" placeholder="Buscar..." oninput="setMovQ(this.value)">
+        <button type="button" class="sy-btn" onclick="descargarMovCSV()">⬇ CSV</button>
+      </div>
+      <div id="mov-info" style="padding:10px 16px;font-size:12px;color:var(--muted);line-height:1.5"></div>
+      <div class="tbl-wrap" style="max-height:480px"><table>
+        <thead><tr><th>Fecha</th><th>Tipo</th><th>Material</th><th>Dimensiones</th><th style="text-align:center">Uds</th><th>Observaciones</th></tr></thead>
+        <tbody id="tb-mov"></tbody>
+        <tfoot id="tf-mov"></tfoot>
+      </table></div>
     </div>
-    <div class="tbl-wrap"><table>
-      <thead><tr><th>Material</th><th>Dimensiones</th><th>Stock actual</th><th>Stock mínimo</th><th>Repos.</th></tr></thead>
-      <tbody id="tb-stock"></tbody>
-    </table></div>
   </div>
 
   <div class="card">
@@ -401,8 +449,8 @@ function fetchCSV(url){
 window.addEventListener('load',function(){
   var ul=localStorage.getItem('mcha_url_layouts');
   if(ul){
-    ['cfg-url-layouts','cfg-url-of','cfg-url-stock'].forEach(function(id,i){
-      var k=['mcha_url_layouts','mcha_url_of','mcha_url_stock'][i];
+    ['cfg-url-layouts','cfg-url-of','cfg-url-stock','cfg-url-mov'].forEach(function(id,i){
+      var k=['mcha_url_layouts','mcha_url_of','mcha_url_stock','mcha_url_mov'][i];
       var v=localStorage.getItem(k);if(v)document.getElementById(id).value=v;
     });
     document.getElementById('cfg-iv').value=localStorage.getItem('mcha_interval')||'5';
@@ -415,9 +463,9 @@ function saveCfg(){
   var ul=document.getElementById('cfg-url-layouts').value.trim();
   if(!ul){alert('Introduce el enlace del CSV de Layouts.');return;}
   localStorage.setItem('mcha_url_layouts',ul);
-  ['cfg-url-of','cfg-url-stock'].forEach(function(id,i){
+  ['cfg-url-of','cfg-url-stock','cfg-url-mov'].forEach(function(id,i){
     var v=document.getElementById(id).value.trim();
-    if(v)localStorage.setItem(['mcha_url_of','mcha_url_stock'][i],v);
+    if(v)localStorage.setItem(['mcha_url_of','mcha_url_stock','mcha_url_mov'][i],v);
   });
   localStorage.setItem('mcha_interval',document.getElementById('cfg-iv').value);
   document.getElementById('cfg-panel').classList.remove('open');startDash();syncNow();
@@ -428,6 +476,7 @@ function wizConnect(){
   localStorage.setItem('mcha_url_layouts',ul);
   var uo=document.getElementById('wiz-of').value.trim(),us=document.getElementById('wiz-stock').value.trim();
   if(uo)localStorage.setItem('mcha_url_of',uo);if(us)localStorage.setItem('mcha_url_stock',us);
+  var um=document.getElementById('wiz-mov').value.trim();if(um)localStorage.setItem('mcha_url_mov',um);
   localStorage.setItem('mcha_interval','5');
   document.getElementById('wizard').style.display='none';startDash();syncNow();
 }
@@ -436,16 +485,16 @@ function syncNow(){
   var ul=localStorage.getItem('mcha_url_layouts');
   if(!ul){document.getElementById('wizard').style.display='flex';return;}
   setStatus('loading','Sincronizando...');document.getElementById('sync-btn').disabled=true;
-  var uo=localStorage.getItem('mcha_url_of')||'',us=localStorage.getItem('mcha_url_stock')||'';
-  Promise.all([fetchCSV(ul),uo?fetchCSV(uo):Promise.resolve(''),us?fetchCSV(us):Promise.resolve('')])
-    .then(function(res){renderAll(parseData(res[0],res[1],res[2]));setStatus('connected','Sincronizado · '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}));})
+  var uo=localStorage.getItem('mcha_url_of')||'',us=localStorage.getItem('mcha_url_stock')||'',um=localStorage.getItem('mcha_url_mov')||'';
+  Promise.all([fetchCSV(ul),uo?fetchCSV(uo):Promise.resolve(''),us?fetchCSV(us):Promise.resolve(''),um?fetchCSV(um).catch(function(e){console.warn('Movimientos no disponibles:',e);return '';}):Promise.resolve('')])
+    .then(function(res){renderAll(parseData(res[0],res[1],res[2],res[3]));setStatus('connected','Sincronizado · '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}));})
     .catch(function(err){console.error(err);setStatus('error',err.message||'Error');if(!DATA)renderAll(FALLBACK);})
     .finally(function(){document.getElementById('sync-btn').disabled=false;});
 }
 function setupAutoSync(){clearInterval(autoTimer);var m=parseInt(localStorage.getItem('mcha_interval')||'5');if(m>0)autoTimer=setInterval(syncNow,m*60*1000);}
 
 // ── Parse ──
-function parseData(csvL,csvOF,csvS){
+function parseData(csvL,csvOF,csvS,csvM){
   var rows=parseCSV(csvL),hdr=rows[0];
   var iId=0,iMat=1,iCap=2,iDim=3,iRet=4,iOp=6,iFi=7,iFf=9,iTr=11,iTt=12,iObs=13,iHf=10;
   var _t;
@@ -499,6 +548,18 @@ function parseData(csvL,csvOF,csvS){
       stock.push({material:s[iSM],dimensiones:iSD>=0?s[iSD]||'':'',stock_min:sm,stock_actual:sa,stock_inicio:isNaN(si)?null:si,necesita:sa<=sm});}}}
 
   // Detalle de capas por layout (para filtrar el stock por año)
+  var movs=[];
+  if(csvM&&String(csvM).trim()){
+    var mr=parseCSV(csvM),mh=mr[0]||[];
+    var jF=findCol(mh,'Fecha'),jT=findCol(mh,'Tipo'),jM=findCol(mh,'Material'),jD=findCol(mh,'Dimensiones'),jU=findCol(mh,'Unidades'),jO=findCol(mh,'Observaciones');
+    if(jF<0)jF=0;if(jT<0)jT=1;if(jM<0)jM=2;if(jD<0)jD=3;if(jU<0)jU=4;if(jO<0)jO=5;
+    for(var mi=1;mi<mr.length;mi++){
+      var q=mr[mi],mat=q[jM]||'',u=parseFloat(String(q[jU]||'').replace(',','.'));
+      if(!mat||isNaN(u))continue;
+      var f=String(q[jF]||'').trim(),okf=/^\d{4}-\d{2}-\d{2}$/.test(f);
+      movs.push({f:f,y:okf?f.slice(0,4):'',mo:okf?f.slice(0,7):'',ok:okf,t:/sal/i.test(q[jT]||'')?'S':'E',m:mat,d:q[jD]||'',u:u,o:q[jO]||''});
+    }
+  }
   var consumoDet=[];
   finished.forEach(function(r){var f=r.fecha_fin||r.fecha_ini||'';consumoDet.push({m:r.material,d:r.dimensiones,y:f.slice(0,4),mo:f.slice(0,7),c:r.capas,r:r.retal?1:0,p:0});});
   pending.forEach(function(r){var f=r.fecha_ini||'';consumoDet.push({m:r.material,d:r.dimensiones,y:f.slice(0,4),mo:f.slice(0,7),c:r.capas,r:r.retal?1:0,p:1});});
@@ -558,7 +619,7 @@ function parseData(csvL,csvOF,csvS){
     alu_all:aluAll,pvc_all:pvcAll,alu_full:aluFull,pvc_full:pvcFull,
     mensual_all:mArr(mAll),mensual_full:mArr(mFull),mensual_stock:mensualStock,
     layouts_pendientes:pending,layouts_finalizados:finished.slice(-300).reverse(),
-    of_pendientes:ofPend,of_finalizados:ofFin,of_by_layout:ofByLayout,consumo_det:consumoDet,
+    of_pendientes:ofPend,of_finalizados:ofFin,of_by_layout:ofByLayout,consumo_det:consumoDet,movimientos:movs,
     meta:{anios:anios,meses:meses,mats:mats,ops:ops}
   };
 }
@@ -805,7 +866,7 @@ function renderStockDonuts(){
 // ── STOCK: periodo, comparación, agrupación, cobertura, ranking y descargas ──
 var STOCK_BASE_YEAR='2026'; // año al que corresponde la columna "Stock inicio año" del Excel
 var COB_MIN=2.5;            // meses de cobertura por debajo de los cuales se avisa
-var stockPer='',stockCmp=null,stockGrp='md',stockSort={k:'',d:1},stockResQ='',stockResOut=null,chCmp=null;
+var stockPer='',stockCmp=null,stockGrp='md',stockSort={k:'',d:1},stockResQ='',stockResOut=null,chCmp=null,chEvo=null,evoMat='',movTipo='',movQ='',stockTabCur='balance',stockTL=null;
 var MES3=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 function perOK(mo){
   if(!stockPer)return true;
@@ -847,16 +908,77 @@ function setStockGrp(v){stockGrp=v;stockRefresh();}
 function setStockResQ(v){stockResQ=String(v||'').toLowerCase();renderStockResumen();}
 function stockSortBy(k){
   if(stockSort.k===k)stockSort.d=-stockSort.d;
-  else stockSort={k:k,d:(k==='mat'||k==='dim'||k==='cov')?1:-1};
+  else stockSort={k:k,d:(k==='mat'||k==='dim'||k==='cov'||k==='sal')?1:-1};
   renderStockResumen();
 }
 function stockFam(m){var w=String(m==null?'':m).trim().split(/\s+/)[0]||'—';return w.charAt(0).toUpperCase()+w.slice(1).toLowerCase();}
+
+// ── Línea temporal: stock a fin de cada mes (necesita el CSV de movimientos) ──
+function stockMoIdx(mo,base){
+  var y=parseInt(String(mo||'').slice(0,4),10),m=parseInt(String(mo||'').slice(5,7),10);
+  if(!y||!m||m<1||m>12||y<base)return -1;
+  return(y-base)*12+(m-1);
+}
+function stockTimeline(){
+  if(!DATA||!DATA.stock)return null;
+  if(stockTL&&stockTL.src===DATA)return stockTL;
+  var base=parseInt(STOCK_BASE_YEAR,10),mv=DATA.movimientos||[],det=DATA.consumo_det||[];
+  var tl={src:DATA,base:base,hasMov:mv.length>0,ok:true,sinFecha:0,previos:0,sinMat:0};
+  var rowsK={};DATA.stock.forEach(function(s){rowsK[stockKey(s.material,s.dimensiones)]=s;});
+  var lastI=-1;
+  det.forEach(function(x){var i=stockMoIdx(x.mo,base);if(i>lastI)lastI=i;});
+  mv.forEach(function(x){if(x.ok){var i=stockMoIdx(x.mo,base);if(i>lastI)lastI=i;}});
+  var N=Math.max(12,Math.ceil((lastI+1)/12)*12);
+  var Z=function(){var a=[];for(var i=0;i<N;i++)a.push(0);return a;};
+  var ent={},sal={},cons={},pend={},end={},ini={};
+  Object.keys(rowsK).forEach(function(k){ent[k]=Z();sal[k]=Z();cons[k]=Z();pend[k]=Z();});
+  mv.forEach(function(x){
+    var k=stockKey(x.m,x.d);
+    if(!rowsK[k]){tl.sinMat++;return;}
+    var i=x.ok?stockMoIdx(x.mo,base):-1;
+    if(i<0){if(x.ok)tl.previos++;else tl.sinFecha++;return;}
+    if(x.t==='S')sal[k][i]+=x.u;else ent[k][i]+=x.u;
+  });
+  tl.pendSinFecha=0;
+  det.forEach(function(x){
+    var k=stockKey(x.m,x.d);if(!rowsK[k])return;
+    var i=stockMoIdx(x.mo,base);
+    if(i<0){
+      // un layout pendiente puede no tener fecha: ya descuenta stock en el Excel, se cuenta en el último mes con datos
+      if(x.p&&!x.mo&&lastI>=0){i=lastI;tl.pendSinFecha+=x.c;}else return;
+    }
+    (x.p?pend:cons)[k][i]+=x.c;
+  });
+  Object.keys(rowsK).forEach(function(k){
+    var s=rowsK[k];
+    if(s.stock_inicio==null){tl.ok=false;return;}
+    ini[k]=s.stock_inicio;var v=s.stock_inicio,a=[];
+    for(var i=0;i<N;i++){v+=ent[k][i]+sal[k][i]-cons[k][i]-pend[k][i];a.push(v);}
+    end[k]=a;
+  });
+  tl.N=N;tl.lastI=lastI;tl.ent=ent;tl.sal=sal;tl.cons=cons;tl.pend=pend;tl.end=end;tl.ini=ini;
+  stockTL=tl;return tl;
+}
+function stockWindow(tl,yr){
+  var idx=[];
+  for(var i=0;i<tl.N;i++){
+    var y=tl.base+Math.floor(i/12),m=i%12+1;
+    if(yr&&String(y)!==yr)continue;
+    if(!perOK(y+'-'+(m<10?'0':'')+m))continue;
+    idx.push(i);
+  }
+  var contig=idx.length>0;
+  for(var j=1;j<idx.length;j++)if(idx[j]!==idx[j-1]+1)contig=false;
+  return{idx:idx,contig:contig};
+}
 
 // Cálculo común (tabla, tarjetas, ranking, exportación)
 function stockCalc(){
   if(!DATA||!DATA.stock)return null;
   var yr=stockYear||'',cmp=stockCmp||'';
   var det=DATA.consumo_det||[];
+  var tl=stockTimeline(),useTL=!!(tl&&tl.ok&&tl.hasMov);
+  var W=useTL?stockWindow(tl,yr):null;
   var keys={};DATA.stock.forEach(function(s){keys[stockKey(s.material,s.dimensiones)]=1;});
   var fin={},cur={},cp={},pend={},mC={},mP={},nLay=0,nLayC=0;
   det.forEach(function(x){
@@ -864,38 +986,55 @@ function stockCalc(){
     if(x.p){pend[k]=(pend[k]||0)+x.c;return;}
     fin[k]=(fin[k]||0)+x.c;
     if(!perOK(x.mo))return;
-    if(!yr||x.y===yr){cur[k]=(cur[k]||0)+x.c;nLay++;if(x.mo)mC[x.mo]=1;}
+    if((!yr||x.y===yr)&&!(useTL&&x.y<STOCK_BASE_YEAR)){cur[k]=(cur[k]||0)+x.c;nLay++;if(x.mo)mC[x.mo]=1;}
     if(cmp&&x.y===cmp){cp[k]=(cp[k]||0)+x.c;nLayC++;if(x.mo)mP[x.mo]=1;}
   });
   var nMes=Object.keys(mC).length,nMesC=Object.keys(mP).length;
   var cfg=getAlertCfg();
   var base=(!yr||yr===STOCK_BASE_YEAR);
   var covOf=function(act,cons,n){return(cons>0&&n>0)?act/(cons/n):null;};
+  var sum=function(arr,idx){var t=0;for(var j=0;j<idx.length;j++)t+=arr[idx[j]];return t;};
   var all=DATA.stock.map(function(s){
     var k=stockKey(s.material,s.dimensiones),ini=s.stock_inicio,pe=pend[k]||0;
     var neto=(ini==null)?null:s.stock_actual-ini+(fin[k]||0)+pe;
     var isM=!cfg||cfg.indexOf(s.material+'|'+s.dimensiones)>=0;
     var bajo=(s.necesita&&isM)?1:0,cons=cur[k]||0,cov=covOf(s.stock_actual,cons,nMes);
-    return{mat:s.material,dim:s.dimensiones,fam:stockFam(s.material),ini:base?ini:null,neto:base?neto:null,cons:cons,cmp:cp[k]||0,
-      pend:pe,act:s.stock_actual,min:s.stock_min,bajo:bajo,cob:(!bajo&&cov!=null&&cov<COB_MIN)?1:0,cov:cov,n:1};
+    var o={mat:s.material,dim:s.dimensiones,fam:stockFam(s.material),ini:base?ini:null,neto:base?neto:null,ent:null,sal:null,fin:s.stock_actual,cons:cons,cmp:cp[k]||0,
+      pend:pe,act:s.stock_actual,min:s.stock_min,bajo:bajo,cob:0,cov:cov,n:1};
+    if(useTL){
+      var w=W.idx;
+      o.ent=sum(tl.ent[k],w);o.sal=sum(tl.sal[k],w);o.cons=sum(tl.cons[k],w);o.pend=sum(tl.pend[k],w);
+      o.ini=null;o.fin=null;
+      if(W.contig){var f0=w[0];o.ini=f0===0?tl.ini[k]:tl.end[k][f0-1];o.fin=tl.end[k][w[w.length-1]];}
+      o.neto=null;o.cov=covOf(s.stock_actual,o.cons,nMes);
+      o.spk=w.filter(function(i){return i<=tl.lastI;}).map(function(i){return tl.end[k][i];});
+    }
+    o.cob=(!bajo&&o.cov!=null&&o.cov<COB_MIN)?1:0;
+    return o;
   });
   var rows=all;
+  var addN=function(o,f,v){if(v!=null)o[f]=(o[f]||0)+v;};
   if(stockGrp==='fam'){
     var g={},ord=[];
     all.forEach(function(r){
       var o=g[r.fam];
-      if(!o){o=g[r.fam]={mat:r.fam,dim:'',fam:r.fam,ini:null,neto:null,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,n:0};ord.push(o);}
+      if(!o){o=g[r.fam]={mat:r.fam,dim:'',fam:r.fam,ini:null,neto:null,ent:null,sal:null,fin:null,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,n:0};ord.push(o);}
       o.n++;o.cons+=r.cons;o.cmp+=r.cmp;o.pend+=r.pend;o.act+=r.act;o.min+=r.min;o.bajo+=r.bajo;o.cob+=r.cob;
-      if(r.ini!=null)o.ini=(o.ini||0)+r.ini;
-      if(r.neto!=null)o.neto=(o.neto||0)+r.neto;
+      addN(o,'ini',r.ini);addN(o,'neto',r.neto);addN(o,'ent',r.ent);addN(o,'sal',r.sal);addN(o,'fin',r.fin);
+      if(r.spk)o.spk=r.spk.map(function(v,i){return v+((o.spk&&o.spk[i])||0);});
     });
     rows=ord.map(function(o){o.dim=o.n+(o.n===1?' material':' materiales');o.cov=covOf(o.act,o.cons,nMes);return o;});
   }
   rows.forEach(function(r){r.dl=r.cmp>0?(r.cons-r.cmp)/r.cmp*100:null;r.est=r.bajo*2+(r.cob?1:0);});
   var T={ini:0,neto:0,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,hayIni:false};
   all.forEach(function(r){T.cons+=r.cons;T.cmp+=r.cmp;T.pend+=r.pend;T.act+=r.act;T.min+=r.min;T.bajo+=r.bajo;T.cob+=r.cob;
-    if(r.ini!=null){T.ini+=r.ini;T.neto+=r.neto;T.hayIni=true;}});
-  return{yr:yr,cmp:cmp,det:det,keys:keys,all:all,rows:rows,T:T,nMes:nMes,nMesC:nMesC,nLay:nLay,nLayC:nLayC,base:base};
+    if(r.ini!=null){T.ini+=r.ini;T.neto+=(r.neto||0);T.hayIni=true;}});
+  var mism=[];
+  if(useTL)DATA.stock.forEach(function(s){
+    var e=tl.end[stockKey(s.material,s.dimensiones)][tl.N-1];
+    if(Math.abs(e-s.stock_actual)>0.5)mism.push({n:s.material+' '+s.dimensiones,b:e,x:s.stock_actual});
+  });
+  return{yr:yr,cmp:cmp,det:det,keys:keys,all:all,rows:rows,T:T,nMes:nMes,nMesC:nMesC,nLay:nLay,nLayC:nLayC,base:base,tl:useTL?tl:null,W:W,mism:mism};
 }
 
 function renderStockResumen(){
@@ -906,17 +1045,56 @@ function renderStockResumen(){
   var nf=function(v){return(Math.round(v*100)/100).toLocaleString('es-ES');};
   var n1=function(v){return(Math.round(v*10)/10).toLocaleString('es-ES');};
   var dl=function(v){return v==null?'—':(v>=0?'▲ ':'▼ ')+n1(Math.abs(v))+' %';};
-  var yr=C.yr,cmp=C.cmp,T=C.T,per=perLabel();
+  var yr=C.yr,cmp=C.cmp,T=C.T,per=perLabel(),tlm=!!C.tl;
   var lbl=(yr||'todos los años')+(per?' · '+per:'');
   var CC='text-align:center';
-  // columnas
-  var cols=[['mat','Material','l'],['dim','Dimensiones','l'],['ini','Inicio año'],['neto','Entradas − salidas'],['cons','Consumo '+(yr||'total')+(per?' '+per:'')]];
-  if(cmp)cols.push(['cmp','Consumo '+cmp+(per?' '+per:'')],['dl','Δ %']);
-  cols.push(['pend','En pendientes'],['act','Stock actual'],['min','Mínimo'],['cov','Cobertura'],['est','Estado']);
+  var neg=function(v){return v==null?'—':(v?'−'+nf(Math.abs(v)):'0');};
+  var estTxt=function(r){
+    if(r._tot||stockGrp==='fam'){
+      if(r.bajo)return{t:'▲ '+r.bajo+' bajo mín.',c:'var(--red)',p:r.bajo+' bajo mín.'};
+      if(r.cob)return{t:'◆ '+r.cob+' cob. baja',c:'var(--amber)',p:r.cob+' cob. baja'};
+      return{t:'● OK',c:'var(--green)',p:'OK'};
+    }
+    if(r.bajo)return{t:'▲ Bajo mínimo',c:'var(--red)',p:'Bajo mínimo'};
+    if(r.cob)return{t:'◆ Cobertura baja',c:'var(--amber)',p:'Cobertura baja'};
+    return{t:'● OK',c:'var(--green)',p:'OK'};
+  };
+  // columnas: k=clave de orden, l=cabecera, hd=celda, raw=valor exportado, sty=estilo
+  var cols=[];
+  var add=function(k,l,hd,raw,sty,left,noexp){cols.push({k:k,l:l,hd:hd,raw:raw,sty:sty||function(){return'';},left:left,noexp:noexp});};
+  add('mat','Material',function(r){return esc(r.mat);},function(r){return r.mat;},function(){return'font-weight:500';},1);
+  add('dim','Dimensiones',function(r){return esc(r.dim);},function(r){return r.dim;},null,1);
+  add('ini',tlm?'Inicio':'Inicio año',function(r){return r.ini==null?'—':nf(r.ini);},function(r){return r.ini;});
+  if(tlm){
+    add('ent','+ Entradas',function(r){return r.ent==null?'—':(r.ent>0?'+':'')+nf(r.ent);},function(r){return r.ent;},function(r){return'color:'+(r.ent>0?'var(--green)':'var(--muted)');});
+    add('sal','− Salidas',function(r){return r.sal==null?'—':neg(-r.sal);},function(r){return r.sal;},function(r){return'color:'+(r.sal<0?'var(--amber)':'var(--muted)');});
+  }else{
+    add('neto','Entradas − salidas',function(r){return r.neto==null?'—':(r.neto>0.005?'+':'')+nf(r.neto);},function(r){return r.neto;},function(r){return'color:'+((r.neto==null||Math.abs(r.neto)<0.005)?'var(--muted)':r.neto>0?'var(--green)':'var(--red)');});
+  }
+  add('cons',(tlm?'− Consumo ':'Consumo ')+(yr||'total')+(per?' '+per:''),function(r){return tlm?neg(r.cons):nf(r.cons);},function(r){return tlm?-r.cons:r.cons;},function(){return'font-weight:600';});
+  if(cmp){
+    add('cmp','Consumo '+cmp+(per?' '+per:''),function(r){return nf(r.cmp);},function(r){return r.cmp;},function(){return'color:var(--muted)';});
+    add('dl','Δ %',function(r){return dl(r.dl);},function(r){return r.dl==null?null:Math.round(r.dl*10)/10;},function(){return'color:var(--muted)';});
+  }
+  add('pend',tlm?'− Pendientes':'En pendientes',function(r){return tlm?neg(r.pend):(r.pend?nf(r.pend):'—');},function(r){return tlm?-r.pend:r.pend;},function(){return'color:var(--muted)';});
+  if(tlm){
+    add('fin','Final',function(r){return r.fin==null?'—':nf(r.fin);},function(r){return r.fin;},function(r){return'font-weight:700;color:'+(r.bajo?'var(--red)':'var(--text)');});
+  }else{
+    add('act','Stock actual',function(r){return nf(r.act);},function(r){return r.act;},function(r){return'font-weight:700;color:'+(r.bajo?'var(--red)':r.act<=r.min*1.2?'var(--amber)':'var(--green)');});
+  }
+  add('min','Mínimo',function(r){return nf(r.min);},function(r){return r.min;},function(){return'color:var(--muted)';});
+  add('cov','Cobertura',function(r){return r.cov==null?'—':n1(r.cov)+' m';},function(r){return r.cov==null?null:Math.round(r.cov*10)/10;},function(r){return'font-weight:600;color:'+(r.cov==null?'var(--muted)':r.bajo?'var(--red)':r.cov<COB_MIN?'var(--amber)':'var(--green)');});
+  if(tlm)add('spk','Evolución',function(r){
+    var v=r.spk;if(!v||v.length<2)return'';
+    var mn=Math.min.apply(null,v),mx=Math.max.apply(null,v),sp=(mx-mn)||1,st=70/(v.length-1);
+    var pts=v.map(function(y,i){return(i*st+2).toFixed(1)+','+(21-(y-mn)/sp*18).toFixed(1);}).join(' ');
+    return'<svg width="74" height="24" viewBox="0 0 74 24" style="vertical-align:middle"><polyline points="'+pts+'" fill="none" stroke="'+(r.bajo?'#f56565':'#4a9eff')+'" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  },function(){return null;},null,0,true);
+  add('est','Estado',function(r){return estTxt(r).t;},function(r){return estTxt(r).p;},function(r){return'font-weight:600;color:'+estTxt(r).c;});
   // filtro de búsqueda y orden
   var rows=C.rows.filter(function(r){return!stockResQ||(r.mat+' '+r.dim+' '+r.fam).toLowerCase().indexOf(stockResQ)>=0;});
   var sk=stockSort.k;
-  if(sk){
+  if(sk&&cols.some(function(c){return c.k===sk;})){
     rows=rows.slice().sort(function(a,b){
       var x=a[sk],y=b[sk];
       if(sk==='mat'||sk==='dim')return String(x).localeCompare(String(y),'es')*stockSort.d;
@@ -924,65 +1102,27 @@ function renderStockResumen(){
       return(x-y)*stockSort.d;
     });
   }
-  // cabecera ordenable
   var th=document.getElementById('sy-thead');
   th.innerHTML='<tr>'+cols.map(function(c){
-    var ar=stockSort.k===c[0]?(stockSort.d>0?' ▲':' ▼'):'';
-    return'<th data-k="'+c[0]+'" style="'+(c[2]==='l'?'':CC)+'">'+esc(c[1])+ar+'</th>';
+    var ar=stockSort.k===c.k?(stockSort.d>0?' ▲':' ▼'):'';
+    return'<th'+(c.noexp?'':' data-k="'+c.k+'"')+' style="'+(c.left?'':CC)+'">'+esc(c.l)+ar+'</th>';
   }).join('')+'</tr>';
   th.onclick=function(e){var t=e.target.closest?e.target.closest('th[data-k]'):null;if(t)stockSortBy(t.getAttribute('data-k'));};
-  // filas
+  var cell=function(c,r){return'<td style="'+(c.left?'':CC+';')+c.sty(r)+'">'+c.hd(r)+'</td>';};
   var out=[];
-  var estTxt=function(r){
-    if(stockGrp==='fam'){
-      if(r.bajo)return{t:'▲ '+r.bajo+' bajo mín.',c:'var(--red)',p:'▲ '+r.bajo+' bajo mín.'};
-      if(r.cob)return{t:'◆ '+r.cob+' cob. baja',c:'var(--amber)',p:'◆ '+r.cob+' cob. baja'};
-      return{t:'● OK',c:'var(--green)',p:'OK'};
-    }
-    if(r.bajo)return{t:'▲ Bajo mínimo',c:'var(--red)',p:'Bajo mínimo'};
-    if(r.cob)return{t:'◆ Cobertura baja',c:'var(--amber)',p:'Cobertura baja'};
-    return{t:'● OK',c:'var(--green)',p:'OK'};
-  };
-  var body=rows.map(function(r){
-    var e=estTxt(r),bajo=r.bajo>0;
-    var col=bajo?'var(--red)':r.act<=r.min*1.2?'var(--amber)':'var(--green)';
-    var nCol=(r.neto==null||Math.abs(r.neto)<0.005)?'var(--muted)':r.neto>0?'var(--green)':'var(--red)';
-    var cvC=r.cov==null?'var(--muted)':(bajo||r.cov<COB_MIN)?(bajo?'var(--red)':'var(--amber)'):'var(--green)';
-    var rowv=[r.mat,r.dim,r.ini,r.neto,r.cons];
-    if(cmp)rowv.push(r.cmp,r.dl==null?null:Math.round(r.dl*10)/10);
-    rowv.push(r.pend,r.act,r.min,r.cov==null?null:Math.round(r.cov*10)/10,e.p);
-    out.push(rowv);
-    var h='<tr style="'+(bajo?'background:rgba(245,101,101,0.04)':'')+'"><td style="font-weight:500">'+esc(r.mat)+'</td><td>'+esc(r.dim)+'</td>'
-      +'<td style="'+CC+'">'+(r.ini==null?'—':nf(r.ini))+'</td>'
-      +'<td style="'+CC+';color:'+nCol+'">'+(r.neto==null?'—':(r.neto>0.005?'+':'')+nf(r.neto))+'</td>'
-      +'<td style="'+CC+';font-weight:600">'+nf(r.cons)+'</td>';
-    if(cmp)h+='<td style="'+CC+';color:var(--muted)">'+nf(r.cmp)+'</td><td style="'+CC+';color:var(--muted)">'+dl(r.dl)+'</td>';
-    h+='<td style="'+CC+';color:var(--muted)">'+(r.pend?nf(r.pend):'—')+'</td>'
-      +'<td style="'+CC+';font-weight:700;color:'+col+'">'+nf(r.act)+'</td>'
-      +'<td style="'+CC+';color:var(--muted)">'+nf(r.min)+'</td>'
-      +'<td style="'+CC+';font-weight:600;color:'+cvC+'">'+(r.cov==null?'—':n1(r.cov)+' m')+'</td>'
-      +'<td style="'+CC+';font-weight:600;color:'+e.c+'">'+e.t+'</td></tr>';
-    return h;
-  }).join('');
-  tb.innerHTML=body||'<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">Sin resultados</td></tr>';
-  // fila TOTAL (suma de lo que se ve)
-  var vis=rows;
-  var S={ini:0,neto:0,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,hi:false};
-  vis.forEach(function(r){S.cons+=r.cons;S.cmp+=r.cmp;S.pend+=r.pend;S.act+=r.act;S.min+=r.min;S.bajo+=r.bajo;S.cob+=r.cob;if(r.ini!=null){S.ini+=r.ini;S.neto+=r.neto;S.hi=true;}});
-  var Sc=(S.cons>0&&C.nMes>0)?S.act/(S.cons/C.nMes):null;
-  var tr='<tr><td>TOTAL ('+vis.length+')</td><td></td>'
-    +'<td style="'+CC+'">'+(S.hi?nf(S.ini):'—')+'</td>'
-    +'<td style="'+CC+'">'+(S.hi?(S.neto>0.005?'+':'')+nf(S.neto):'—')+'</td>'
-    +'<td style="'+CC+'">'+nf(S.cons)+'</td>';
-  if(cmp)tr+='<td style="'+CC+'">'+nf(S.cmp)+'</td><td style="'+CC+'">'+dl(S.cmp>0?(S.cons-S.cmp)/S.cmp*100:null)+'</td>';
-  tr+='<td style="'+CC+'">'+nf(S.pend)+'</td><td style="'+CC+'">'+nf(S.act)+'</td><td style="'+CC+'">'+nf(S.min)+'</td>'
-    +'<td style="'+CC+'">'+(Sc==null?'—':n1(Sc)+' m')+'</td>'
-    +'<td style="'+CC+';color:'+(S.bajo?'var(--red)':S.cob?'var(--amber)':'var(--green)')+'">'+(S.bajo?'▲ '+S.bajo+' bajo mín.':S.cob?'◆ '+S.cob+' cob. baja':'● OK')+'</td></tr>';
-  document.getElementById('tf-sy').innerHTML=tr;
-  var totv=['TOTAL ('+vis.length+')','',S.hi?S.ini:null,S.hi?S.neto:null,S.cons];
-  if(cmp)totv.push(S.cmp,S.cmp>0?Math.round((S.cons-S.cmp)/S.cmp*1000)/10:null);
-  totv.push(S.pend,S.act,S.min,Sc==null?null:Math.round(Sc*10)/10,S.bajo?S.bajo+' bajo mín.':S.cob?S.cob+' cob. baja':'OK');
-  stockResOut={titulo:'Resumen de stock · '+lbl,cols:cols.map(function(c){return c[1];}),rows:out,tot:totv,cmp:cmp,grp:stockGrp,yr:yr,per:per};
+  tb.innerHTML=rows.map(function(r){
+    out.push(cols.filter(function(c){return!c.noexp;}).map(function(c){return c.raw(r);}));
+    return'<tr style="'+(r.bajo>0?'background:rgba(245,101,101,0.04)':'')+'">'+cols.map(function(c){return cell(c,r);}).join('')+'</tr>';
+  }).join('')||'<tr><td colspan="'+cols.length+'" style="text-align:center;color:var(--muted);padding:18px">Sin resultados</td></tr>';
+  // fila TOTAL (suma de lo visible)
+  var S={mat:'TOTAL ('+rows.length+')',dim:'',ini:null,neto:null,ent:null,sal:null,fin:null,cons:0,cmp:0,pend:0,act:0,min:0,bajo:0,cob:0,_tot:1};
+  rows.forEach(function(r){S.cons+=r.cons;S.cmp+=r.cmp;S.pend+=r.pend;S.act+=r.act;S.min+=r.min;S.bajo+=r.bajo;S.cob+=r.cob;
+    ['ini','neto','ent','sal','fin'].forEach(function(f){if(r[f]!=null)S[f]=(S[f]||0)+r[f];});});
+  rows.forEach(function(r){if(r.spk)S.spk=r.spk.map(function(v,i){return v+((S.spk&&S.spk[i])||0);});});
+  S.cov=(S.cons>0&&C.nMes>0)?S.act/(S.cons/C.nMes):null;
+  S.dl=S.cmp>0?(S.cons-S.cmp)/S.cmp*100:null;
+  document.getElementById('tf-sy').innerHTML='<tr>'+cols.map(function(c){return cell(c,S);}).join('')+'</tr>';
+  stockResOut={titulo:'Resumen de stock · '+lbl,cols:cols.filter(function(c){return!c.noexp;}).map(function(c){return c.l;}),rows:out,tot:cols.filter(function(c){return!c.noexp;}).map(function(c){return c.raw(S);}),cmp:cmp,grp:stockGrp,yr:yr,per:per};
   // cabecera de la tarjeta, tarjetas resumen, avisos
   document.getElementById('sy-title').textContent='Resumen de stock · '+lbl;
   var vs=function(a,b){return(cmp&&b>0)?' · '+dl((a-b)/b*100)+' vs '+cmp:'';};
@@ -1007,16 +1147,139 @@ function renderStockResumen(){
   });
   var sinK=Object.keys(sin);
   var nota='<strong>Consumo</strong> = capas de layouts finalizados'+(yr?' en '+yr:'')+(per?' ('+per+')':'')+' (por fecha fin). '
-    +'<strong>Cobertura</strong> = stock actual ÷ consumo medio mensual del periodo (meses con corte). '
-    +'<strong>Entradas − salidas</strong> = stock actual − inicio de año + capas descontadas, es decir, lo que el Excel suma desde las hojas Entrada y Salida (neto). '
-    +'El Excel descuenta del stock todos los layouts, también los pendientes.';
-  if(!C.base)nota+='<br><span style="color:var(--amber)">Inicio año y Entradas − salidas corresponden al año base '+STOCK_BASE_YEAR+'; en '+esc(yr)+' se muestran como — hasta disponer de las fechas de entradas y salidas.</span>';
+    +'<strong>Cobertura</strong> = stock actual ÷ consumo medio mensual del periodo (meses con corte). ';
+  if(tlm){
+    nota+='<strong>Final</strong> = Inicio + Entradas + Salidas − Consumo − Pendientes; el Inicio de cada año es el cierre del anterior (el de '+STOCK_BASE_YEAR+' sale de «Stock inicio año» del Excel). '
+      +'Los layouts pendientes ya descuentan stock en el Excel, por eso restan aquí en el mes en que se iniciaron. Estado y cobertura se calculan con el stock actual.';
+    if(!C.W.contig)nota+='<br><span style="color:var(--amber)">Con este periodo no hay un tramo continuo de meses: Inicio y Final se muestran como —.</span>';
+    if(yr&&parseInt(yr,10)<parseInt(STOCK_BASE_YEAR,10))nota+='<br><span style="color:var(--amber)">Antes de '+STOCK_BASE_YEAR+' no hay stock de partida: Inicio y Final se muestran como —.</span>';
+    if(C.mism.length)nota+='<br><span style="color:var(--red)">⚠ El balance no cuadra con el «Stock actual» del Excel en: '
+      +C.mism.slice(0,6).map(function(m){return esc(m.n)+' (balance '+nf(m.b)+', Excel '+nf(m.x)+')';}).join(', ')+(C.mism.length>6?'…':'')
+      +'. Suele deberse a movimientos sin fecha o con fecha anterior a '+STOCK_BASE_YEAR+'.</span>';
+    if(C.tl.pendSinFecha)nota+='<br>'+nf(C.tl.pendSinFecha)+' planchas de layouts pendientes sin fecha de inicio se cuentan en el último mes con datos.';
+    if(C.tl.sinFecha)nota+='<br><span style="color:var(--amber)">⚠ '+C.tl.sinFecha+' movimiento(s) sin fecha válida: no entran en el balance.</span>';
+    if(C.tl.previos)nota+='<br><span style="color:var(--amber)">⚠ '+C.tl.previos+' movimiento(s) con fecha anterior a '+STOCK_BASE_YEAR+': no entran en el balance.</span>';
+    if(C.tl.sinMat)nota+='<br><span style="color:var(--amber)">⚠ '+C.tl.sinMat+' movimiento(s) con material/dimensiones que no coinciden con ninguna fila de Stock.</span>';
+  }else{
+    nota+='<strong>Entradas − salidas</strong> = stock actual − inicio de año + capas descontadas, es decir, lo que el Excel suma desde las hojas Entrada y Salida (neto). '
+      +'El Excel descuenta del stock todos los layouts, también los pendientes.';
+    nota+='<br><span style="color:var(--blue)">Para ver Inicio y Final encadenados entre años, y la evolución mes a mes, añade el enlace de <strong>MCHA_movimientos.csv</strong> en Config (macro v4).</span>';
+    if(!C.base)nota+='<br><span style="color:var(--amber)">Inicio año y Entradas − salidas corresponden al año base '+STOCK_BASE_YEAR+'; en '+esc(yr)+' se muestran como —.</span>';
+  }
   if(stockGrp==='fam')nota+='<br>Agrupado por familia (primera palabra del material): el estado indica cuántos materiales de la familia están bajo mínimo o con cobertura baja.';
   if(sinK.length)nota+='<br><span style="color:var(--amber)">⚠ Layouts con material/dimensiones que no coinciden con ninguna fila de Stock (no descuentan stock): '
     +sinK.slice(0,6).map(function(n){return esc(n)+' ('+sin[n]+')';}).join(', ')+(sinK.length>6?'…':'')+'</span>';
   document.getElementById('sy-note').innerHTML=nota;
   try{renderStockCmp(C);}catch(e){console.error('cmp error:',e);}
   try{renderStockRank(C);}catch(e){console.error('rank error:',e);}
+  try{renderStockEvo();}catch(e){console.error('evo error:',e);}
+  try{renderStockMov();}catch(e){console.error('mov error:',e);}
+}
+
+// Subpestañas
+function stockTab(n){
+  stockTabCur=n;
+  document.querySelectorAll('#stk-tabs .stk-tab').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-tab')===n);});
+  document.querySelectorAll('#sec-stock .stk-pane').forEach(function(p){p.classList.toggle('on',p.id==='stk-pane-'+n);});
+  setTimeout(function(){[chMonStock,chAlu,chPvc,chCmp,chEvo].forEach(function(c){if(c)try{c.resize();}catch(e){}});},30);
+}
+
+// Evolución del stock a fin de mes
+function setEvoMat(v){evoMat=v;renderStockEvo();}
+function renderStockEvo(){
+  var el=document.getElementById('ch-evo');if(!el)return;
+  var note=document.getElementById('evo-note'),sel=document.getElementById('evo-mat');
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+  if(chEvo){chEvo.destroy();chEvo=null;}
+  var tl=stockTimeline();
+  if(!tl||!tl.ok||!tl.hasMov){
+    note.innerHTML='Esta gráfica necesita las entradas y salidas con fecha: añade el enlace de <strong>MCHA_movimientos.csv</strong> en Config (macro v4).';
+    return;
+  }
+  if(sel){
+    sel.innerHTML='<option value="">Total (todos los materiales)</option>'+DATA.stock.map(function(s){var k=stockKey(s.material,s.dimensiones);return'<option value="'+esc(k)+'">'+esc(s.material+' '+s.dimensiones)+'</option>';}).join('');
+    sel.value=evoMat;if(sel.value!==evoMat){evoMat='';sel.value='';}
+  }
+  var yr=stockYear||'';
+  var ks=evoMat?[evoMat]:DATA.stock.map(function(s){return stockKey(s.material,s.dimensiones);});
+  var minV=0;DATA.stock.forEach(function(s){if(ks.indexOf(stockKey(s.material,s.dimensiones))>=0)minV+=s.stock_min;});
+  var i0=0,i1=tl.N-1;
+  if(yr){
+    var yi=parseInt(yr,10)-tl.base;
+    if(yi<0){note.textContent='Antes de '+STOCK_BASE_YEAR+' no hay stock de partida.';return;}
+    i0=yi*12;i1=Math.min(i0+11,tl.N-1);
+  }
+  if(i0>tl.N-1){note.textContent='Sin datos para este año.';return;}
+  var labels=[],vals=[];
+  for(var i=i0;i<=i1;i++){
+    var m=i%12,y=tl.base+Math.floor(i/12);
+    labels.push(yr?MES3[m]:MES3[m]+' '+String(y).slice(2));
+    if(i>tl.lastI){vals.push(null);continue;}
+    var t=0;ks.forEach(function(k){t+=tl.end[k][i];});vals.push(t);
+  }
+  var below=vals.map(function(v){return !!evoMat&&v!=null&&v<=minV;});
+  chEvo=new Chart(el,{type:'line',data:{labels:labels,datasets:[
+    {label:'Stock a fin de mes',data:vals,borderColor:'#4a9eff',backgroundColor:'#4a9eff',borderWidth:2.5,tension:.2,spanGaps:false,
+      pointRadius:4,pointBackgroundColor:function(c){return below[c.dataIndex]?'#f56565':'#4a9eff';},pointBorderColor:'#161920'},
+    {label:'Stock mínimo',data:vals.map(function(){return evoMat?minV:null;}),borderColor:'#f56565',borderDash:[6,5],borderWidth:1.6,pointRadius:0}
+  ]},options:{responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10,padding:8}}},
+    scales:{x:{grid:{color:'rgba(255,255,255,.05)'}},y:{suggestedMin:0,grid:{color:'rgba(255,255,255,.05)'}}}}});
+  document.getElementById('evo-title').textContent='Stock a fin de mes · '+(evoMat?(function(){var s=DATA.stock.filter(function(x){return stockKey(x.material,x.dimensiones)===evoMat;})[0];return s?s.material+' '+s.dimensiones:'';})():'Total')+' · '+(yr||'todos los años');
+  var first=-1;for(var j=0;j<vals.length;j++)if(below[j]){first=j;break;}
+  if(!evoMat){note.textContent='Suma de todos los materiales. Elige un material para compararlo con su stock mínimo.';return;}
+  note.textContent=first>=0?'El stock queda en o por debajo del mínimo ('+minV+') desde '+labels[first]+'.':'El stock se mantiene por encima del mínimo ('+minV+') en todo el periodo.';
+}
+
+// Movimientos de almacén
+function setMovTipo(v){movTipo=v;renderStockMov();}
+function setMovQ(v){movQ=String(v||'').toLowerCase();renderStockMov();}
+function movFiltered(){
+  var mv=(DATA&&DATA.movimientos)||[];
+  return mv.filter(function(x){
+    if(movTipo&&x.t!==movTipo)return false;
+    if(x.ok){if(stockYear&&x.y!==stockYear)return false;if(!perOK(x.mo))return false;}
+    if(movQ&&(x.m+' '+x.d+' '+(x.o||'')).toLowerCase().indexOf(movQ)<0)return false;
+    return true;
+  }).sort(function(a,b){return String(b.f||'').localeCompare(String(a.f||''));});
+}
+function renderStockMov(){
+  var tb=document.getElementById('tb-mov');if(!tb)return;
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+  var nf=function(v){return(Math.round(v*100)/100).toLocaleString('es-ES');};
+  var info=document.getElementById('mov-info'),tf=document.getElementById('tf-mov');
+  var all=(DATA&&DATA.movimientos)||[];
+  var lbl=(stockYear||'todos los años')+(perLabel()?' · '+perLabel():'');
+  document.getElementById('mov-title').textContent='Movimientos de almacén · '+lbl;
+  if(!all.length){
+    info.innerHTML='No hay movimientos cargados. Pega la macro v4 en el Excel, guarda, y añade el enlace de <strong>MCHA_movimientos.csv</strong> en Config.';
+    tb.innerHTML='';tf.innerHTML='';return;
+  }
+  var rows=movFiltered(),C='text-align:center';
+  var ne=0,ns=0,ue=0,us=0,nd=0;
+  tb.innerHTML=rows.map(function(x){
+    var ent=x.t==='E',desc=/descuadre/i.test(x.o||'');
+    if(ent){ne++;ue+=x.u;}else{ns++;us+=x.u;}
+    if(desc)nd++;
+    var fe=x.ok?x.f.slice(8,10)+'/'+x.f.slice(5,7)+'/'+x.f.slice(0,4):'<span style="color:var(--amber)">⚠ sin fecha</span>';
+    return'<tr><td>'+fe+'</td>'
+      +'<td style="color:'+(ent?'var(--green)':'var(--amber)')+';font-weight:600">'+(ent?'▲ Entrada':'▼ Salida')+'</td>'
+      +'<td style="font-weight:500">'+esc(x.m)+'</td><td>'+esc(x.d)+'</td>'
+      +'<td style="'+C+';font-weight:700;color:'+(x.u<0?'var(--amber)':'var(--green)')+'">'+(x.u>0?'+':x.u<0?'−':'')+nf(Math.abs(x.u))+'</td>'
+      +'<td style="white-space:normal">'+(desc?'<span style="color:var(--red);font-weight:600">'+esc(x.o)+'</span>':esc(x.o))+'</td></tr>';
+  }).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">Sin movimientos con estos filtros</td></tr>';
+  tf.innerHTML='<tr><td>Suma</td><td></td><td></td><td></td><td style="'+C+'">'+((ue+us)>0?'+':(ue+us)<0?'−':'')+nf(Math.abs(ue+us))+'</td><td></td></tr>';
+  info.innerHTML=rows.length+' movimientos · '+ne+' entradas ('+(ue>0?'+':'')+nf(ue)+') · '+ns+' salidas ('+(us<0?'−':'')+nf(Math.abs(us))+')'+(nd?' · <span style="color:var(--red)">'+nd+' descuadre(s) de material</span>':'');
+}
+function descargarMovCSV(){
+  var rows=movFiltered();if(!rows.length){alert('No hay movimientos para descargar.');return;}
+  var q=function(v){return v==null?'':typeof v==='number'?String(v).replace('.',','):'"'+String(v).replace(/"/g,'""')+'"';};
+  var lines=[['Fecha','Tipo','Material','Dimensiones','Unidades','Observaciones'].map(q).join(';')].concat(rows.map(function(x){return[x.f,x.t==='E'?'Entrada':'Salida',x.m,x.d,x.u,x.o].map(q).join(';');}));
+  var blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='movimientos_'+(stockYear||'todos')+(stockPer?'_'+stockPer:'')+'.csv';
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);if(a.parentNode)a.parentNode.removeChild(a);},1000);
 }
 
 // Comparativa mensual entre años
