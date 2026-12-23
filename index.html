@@ -238,6 +238,12 @@ tr:hover td{background:rgba(255,255,255,.025)}
 
 <!-- ══ STOCK ══ -->
 <div id="sec-stock" class="sec">
+  <!-- Filtro de año de la pestaña Stock -->
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+    <span style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Año:</span>
+    <select class="f-select" id="stock-year-sel" onchange="setStockYear(this.value)"><option value="">Todos los años</option></select>
+    <span style="font-size:11px;color:var(--dim)">Afecta a los gráficos, las tarjetas de media y al resumen anual</span>
+  </div>
   <!-- 3 tarjetas superiores configurables -->
   <div class="kpi-row" id="st-kpis-top" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"></div>
   <div id="st-status"></div>
@@ -266,6 +272,17 @@ tr:hover td{background:rgba(255,255,255,.025)}
 
   <!-- Tarjetas laterales consumo mensual -->
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px" id="st-kpis"></div>
+
+  <!-- Resumen anual de stock (totales) -->
+  <div class="card">
+    <div class="card-hdr"><span class="card-title" id="sy-title">Resumen anual</span></div>
+    <div id="sy-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px 16px"></div>
+    <div class="tbl-wrap" style="max-height:none"><table>
+      <thead><tr><th>Material</th><th>Dimensiones</th><th style="text-align:center">Inicio año</th><th style="text-align:center">Entradas − salidas</th><th style="text-align:center" id="sy-th-cons">Consumo</th><th style="text-align:center">En pendientes</th><th style="text-align:center">Stock actual</th><th style="text-align:center">Mínimo</th></tr></thead>
+      <tbody id="tb-sy"></tbody>
+    </table></div>
+    <div id="sy-note" style="padding:10px 16px;font-size:11px;color:var(--muted);line-height:1.5"></div>
+  </div>
 
   <!-- Tabla stock + alertas -->
   <div class="card">
@@ -437,15 +454,22 @@ function parseData(csvL,csvOF,csvS){
   // Stock
   var stock=[];
   if(csvS){var sr=parseCSV(csvS);if(sr.length>1){var sh=sr[0];
-    var iSM=0,iSD=1,iSMn=2,iSA=4;
+    var iSM=0,iSD=1,iSMn=2,iSA=4,iSI=3;
     var _t;
     _t=findCol(sh,'Material');    if(_t>=0) iSM=_t;
     _t=findCol(sh,'Dimensiones'); if(_t>=0) iSD=_t;
     _t=findCol(sh,'actual');      if(_t>=0) iSA=_t;
     _t=findCol(sh,'nimo');        if(_t>=0) iSMn=_t;
+    _t=findCol(sh,'inicio');      if(_t>=0) iSI=_t;
     for(var i=1;i<sr.length;i++){var s=sr[i];if(!s[iSM])continue;
       var sa=parseFloat((s[iSA]||'0').replace(',','.'))||0,sm=parseFloat((s[iSMn]||'0').replace(',','.'))||0;
-      stock.push({material:s[iSM],dimensiones:iSD>=0?s[iSD]||'':'',stock_min:sm,stock_actual:sa,necesita:sa<=sm});}}}
+      var si=parseFloat(String(s[iSI]==null?'':s[iSI]).replace(',','.'));
+      stock.push({material:s[iSM],dimensiones:iSD>=0?s[iSD]||'':'',stock_min:sm,stock_actual:sa,stock_inicio:isNaN(si)?null:si,necesita:sa<=sm});}}}
+
+  // Detalle de capas por layout (para filtrar el stock por año)
+  var consumoDet=[];
+  finished.forEach(function(r){var f=r.fecha_fin||r.fecha_ini||'';consumoDet.push({m:r.material,d:r.dimensiones,y:f.slice(0,4),mo:f.slice(0,7),c:r.capas,r:r.retal?1:0,p:0});});
+  pending.forEach(function(r){var f=r.fecha_ini||'';consumoDet.push({m:r.material,d:r.dimensiones,y:f.slice(0,4),mo:f.slice(0,7),c:r.capas,r:r.retal?1:0,p:1});});
 
   // Consumo
   var cAll={},cFull={};
@@ -502,7 +526,7 @@ function parseData(csvL,csvOF,csvS){
     alu_all:aluAll,pvc_all:pvcAll,alu_full:aluFull,pvc_full:pvcFull,
     mensual_all:mArr(mAll),mensual_full:mArr(mFull),mensual_stock:mensualStock,
     layouts_pendientes:pending,layouts_finalizados:finished.slice(-300).reverse(),
-    of_pendientes:ofPend,of_finalizados:ofFin,of_by_layout:ofByLayout,
+    of_pendientes:ofPend,of_finalizados:ofFin,of_by_layout:ofByLayout,consumo_det:consumoDet,
     meta:{anios:anios,meses:meses,mats:mats,ops:ops}
   };
 }
@@ -622,9 +646,12 @@ function saveStockKpiCfg(cfg){localStorage.setItem('mcha_kpi_cfg',JSON.stringify
 
 function updateStockSection(){
   if(!DATA)return;
+  buildStockYearSelect();
   renderStockKpis();
   refreshStockStatus();
   updateStockChart();
+  renderStockDonuts();
+  renderStockResumen();
 }
 
 function renderStockKpis(){
@@ -651,7 +678,7 @@ function renderStockKpis(){
     topKpisEl.innerHTML=cfg.map(function(c,i){
       var found=DATA.stock.find(function(s){return s.material===c.mat&&s.dimensiones===c.dim;});
       var val=found?found.stock_actual:'—',bad=found?found.necesita:false;
-      var mon=(DATA.mensual_stock||[]).filter(function(x){return x.material===c.mat;});
+      var mon=msY().filter(function(x){return x.material===c.mat;});
       var avg=mon.length?Math.round(mon.reduce(function(s,x){return s+x.capas;},0)/mon.length*10)/10:0;
       var colors=['#4a9eff','#3dd68c','#a78bfa'];
       return'<div class="kpi">'+mkTopSel(i,c.mat,c.dim)
@@ -660,7 +687,7 @@ function renderStockKpis(){
     }).join('');
   }
   document.getElementById('st-kpis').innerHTML=cfg.map(function(c,i){
-    var mon=(DATA.mensual_stock||[]).filter(function(x){return x.material===c.mat;});
+    var mon=msY().filter(function(x){return x.material===c.mat;});
     var mx=Math.max.apply(null,mon.map(function(x){return x.capas;}).concat([1]));
     var avg=mon.length?Math.round(mon.reduce(function(s,x){return s+x.capas;},0)/mon.length*10)/10:0;
     var colors=['#4a9eff','#3dd68c','#a78bfa'];
@@ -692,9 +719,130 @@ function changeKpi(idx,val){
   saveStockKpiCfg(cfg);renderStockKpis();
 }
 
+// ── STOCK: filtro por año y resumen con totales ──
+var stockYear=null; // null = sin inicializar, '' = todos los años
+function stockKey(m,d){return String(m==null?'':m).trim().toLowerCase()+'|'+String(d==null?'':d).trim().toLowerCase();}
+function stockYears(){
+  var s={};
+  ((DATA&&DATA.consumo_det)||[]).forEach(function(x){if(!x.p&&x.y)s[x.y]=1;});
+  return Object.keys(s).sort().reverse();
+}
+function msY(){
+  var src=(DATA&&DATA.mensual_stock)||[];
+  return stockYear?src.filter(function(x){return String(x.mes).slice(0,4)===stockYear;}):src;
+}
+function buildStockYearSelect(){
+  var el=document.getElementById('stock-year-sel');
+  var ys=stockYears();
+  if(stockYear===null||(stockYear&&ys.indexOf(stockYear)<0))stockYear=ys.length?ys[0]:'';
+  if(!el)return;
+  el.innerHTML='<option value="">Todos los años</option>'+ys.map(function(y){return'<option value="'+y+'">'+y+'</option>';}).join('');
+  el.value=stockYear;
+}
+function setStockYear(v){
+  stockYear=v;
+  renderStockKpis();
+  updateStockChart();
+  renderStockDonuts();
+  renderStockResumen();
+}
+function stockDona(chart,elId,arr){
+  var el=document.getElementById(elId);
+  if(!el)return chart;
+  var labels=arr.map(function(x){return x.material;}),data=arr.map(function(x){return x.capas;});
+  if(chart){chart.data.labels=labels;chart.data.datasets[0].data=data;chart.update();return chart;}
+  if(!arr.length)return chart;
+  return new Chart(el,{type:'doughnut',data:{labels:labels,datasets:[{data:data,backgroundColor:PAL,borderWidth:0,hoverOffset:4}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'60%',plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10,padding:6}}}}});
+}
+function renderStockDonuts(){
+  if(!DATA||!DATA.consumo_det)return;
+  var agg={};
+  DATA.consumo_det.forEach(function(x){
+    if(x.p||x.r||!x.m)return;
+    if(stockYear&&x.y!==stockYear)return;
+    agg[x.m]=(agg[x.m]||0)+x.c;
+  });
+  function arr(kw){
+    return Object.keys(agg).filter(function(m){return m.toLowerCase().indexOf(kw)>=0;})
+      .map(function(m){return{material:m,capas:agg[m]};}).sort(function(a,b){return b.capas-a.capas;}).slice(0,12);
+  }
+  chAlu=stockDona(chAlu,'ch-alu',arr('aluminio'));
+  chPvc=stockDona(chPvc,'ch-pvc',arr('pvc'));
+}
+function renderStockResumen(){
+  var tb=document.getElementById('tb-sy');
+  if(!tb||!DATA||!DATA.stock)return;
+  var esc=function(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+  var nf=function(v){return(Math.round(v*100)/100).toLocaleString('es-ES');};
+  var yr=stockYear||'';
+  var det=DATA.consumo_det||[];
+  var fin={},finY={},pend={},meses={},nMes=0,nLay=0;
+  det.forEach(function(x){
+    var k=stockKey(x.m,x.d);
+    if(x.p){pend[k]=(pend[k]||0)+x.c;return;}
+    fin[k]=(fin[k]||0)+x.c;
+    if(!yr||x.y===yr){finY[k]=(finY[k]||0)+x.c;nLay++;if(x.mo&&!meses[x.mo]){meses[x.mo]=1;nMes++;}}
+  });
+  var cfg=getAlertCfg();
+  var keys={};
+  var T={ini:0,neto:0,cons:0,pend:0,act:0,min:0,bajo:0,hayIni:false};
+  var C='text-align:center';
+  var filas=DATA.stock.map(function(s){
+    var k=stockKey(s.material,s.dimensiones);keys[k]=1;
+    var cons=finY[k]||0,pe=pend[k]||0,ini=s.stock_inicio;
+    var neto=(ini==null)?null:s.stock_actual-ini+(fin[k]||0)+pe;
+    var isM=!cfg||cfg.indexOf(s.material+'|'+s.dimensiones)>=0;
+    var bajo=s.necesita&&isM;
+    T.cons+=cons;T.pend+=pe;T.act+=s.stock_actual;T.min+=s.stock_min;if(bajo)T.bajo++;
+    if(ini!=null){T.ini+=ini;T.neto+=neto;T.hayIni=true;}
+    var col=bajo?'var(--red)':s.stock_actual<=s.stock_min*1.2?'var(--amber)':'var(--green)';
+    var nCol=(neto==null||Math.abs(neto)<0.005)?'var(--muted)':neto>0?'var(--green)':'var(--red)';
+    return'<tr style="'+(bajo?'background:rgba(245,101,101,0.04)':'')+'"><td style="font-weight:500">'+esc(s.material)+'</td><td>'+esc(s.dimensiones)+'</td>'
+      +'<td style="'+C+'">'+(ini==null?'—':nf(ini))+'</td>'
+      +'<td style="'+C+';color:'+nCol+'">'+(neto==null?'—':(neto>0.005?'+':'')+nf(neto))+'</td>'
+      +'<td style="'+C+';font-weight:600">'+nf(cons)+'</td>'
+      +'<td style="'+C+';color:var(--muted)">'+(pe?nf(pe):'—')+'</td>'
+      +'<td style="'+C+';font-weight:700;color:'+col+'">'+nf(s.stock_actual)+'</td>'
+      +'<td style="'+C+';color:var(--muted)">'+nf(s.stock_min)+'</td></tr>';
+  }).join('');
+  var tot='<tr style="background:var(--surface2);font-weight:700"><td colspan="2">TOTAL</td>'
+    +'<td style="'+C+'">'+(T.hayIni?nf(T.ini):'—')+'</td>'
+    +'<td style="'+C+'">'+(T.hayIni?(T.neto>0.005?'+':'')+nf(T.neto):'—')+'</td>'
+    +'<td style="'+C+'">'+nf(T.cons)+'</td>'
+    +'<td style="'+C+'">'+nf(T.pend)+'</td>'
+    +'<td style="'+C+'">'+nf(T.act)+'</td>'
+    +'<td style="'+C+'">'+nf(T.min)+'</td></tr>';
+  tb.innerHTML=filas+tot;
+  var lbl=yr||'todos los años';
+  document.getElementById('sy-title').textContent='Resumen de stock · '+lbl;
+  document.getElementById('sy-th-cons').textContent='Consumo '+(yr||'total');
+  var chip=function(l,v,sub,col){return'<div class="kpi" style="padding:10px 14px"><div class="kpi-lbl">'+l+'</div><div class="kpi-val" style="font-size:22px;color:'+(col||'var(--text)')+'">'+v+'</div><div class="kpi-sub">'+sub+'</div></div>';};
+  document.getElementById('sy-kpis').innerHTML=
+     chip('Planchas consumidas',nf(T.cons),lbl,'var(--blue)')
+    +chip('Layouts finalizados',nf(nLay),lbl)
+    +chip('Media mensual',nMes?nf(T.cons/nMes):'—','planchas/mes · '+nMes+' meses con corte')
+    +chip('Pendiente de cortar',nf(T.pend),'planchas en layouts pendientes','var(--amber)')
+    +chip('Stock actual total',nf(T.act),'planchas en almacén','var(--green)')
+    +chip('Bajo mínimo',T.bajo,T.bajo===1?'material a reponer':'materiales a reponer',T.bajo?'var(--red)':'var(--green)');
+  // Aviso: capas de layouts cuyo material+dimensiones no coincide con ninguna fila de Stock
+  var sin={};
+  det.forEach(function(x){
+    if(!x.d||!x.m||keys[stockKey(x.m,x.d)])return;
+    var n=x.m+' '+x.d;sin[n]=(sin[n]||0)+x.c;
+  });
+  var sinK=Object.keys(sin);
+  var nota='<strong>Consumo</strong> = capas de layouts finalizados'+(yr?' en '+yr:'')+' (por fecha fin). '
+    +'<strong>Entradas − salidas</strong> = stock actual − inicio de año + capas descontadas, es decir, lo que el Excel suma desde las hojas Entrada y Salida (neto). '
+    +'El Excel descuenta del stock todos los layouts, también los pendientes.';
+  if(sinK.length)nota+='<br><span style="color:var(--amber)">⚠ Layouts con material/dimensiones que no coinciden con ninguna fila de Stock (no descuentan stock): '
+    +sinK.slice(0,6).map(function(n){return esc(n)+' ('+sin[n]+')';}).join(', ')+(sinK.length>6?'…':'')+'</span>';
+  document.getElementById('sy-note').innerHTML=nota;
+}
+
 function updateStockChart(){
   if(!DATA)return;
-  var src=DATA.mensual_stock||[];
+  var src=msY();
   var filtered=stockChartMat?src.filter(function(x){return x.material===stockChartMat;}):src;
   var months=[...new Set(filtered.map(function(x){return x.mes;}))].sort();
   var mats=[...new Set(filtered.map(function(x){return x.material;}))];
@@ -842,7 +990,8 @@ function renderOFPend(rows){
   }).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:2rem">Sin datos</td></tr>';
 }
 function renderOFFin(rows){
-  document.getElementById('tb-of-fin').innerHTML=rows.map(function(r){
+  var _tof=document.getElementById('tb-of-fin');if(!_tof)return;
+  _tof.innerHTML=rows.map(function(r){
     return'<tr><td><span class="bdg bdg-green">'+cl(r.id_layout)+'</span></td>'
       +'<td style="color:var(--muted)">'+cl(r.material)+'</td>'
       +'<td style="font-weight:500">'+cl(r.of)+'</td><td>'+cl(r.referencia)+'</td>'
@@ -1237,6 +1386,7 @@ renderAll = function(d) {
       else{chPvc=new Chart(pvcEl,{type:'doughnut',data:{labels:d.pvc_full.map(function(x){return x.material;}),datasets:[{data:d.pvc_full.map(function(x){return x.capas;}),backgroundColor:PAL,borderWidth:0,hoverOffset:4}]},options:{responsive:true,maintainAspectRatio:false,cutout:'60%',plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10,padding:6}}}}});}
     }
   } catch(e){ console.error('dona patch error:',e); }
+  try { renderStockDonuts(); } catch(e){ console.error('dona año error:',e); }
 };
 
 </script>
